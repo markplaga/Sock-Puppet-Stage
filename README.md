@@ -14,3 +14,11 @@ Built with three.js and MediaPipe Hand Landmarker (both loaded from jsDelivr). W
 - `knit_normal.png`, `knit_ao.png`, `felt_normal.png`: fabric textures.
 - `tools/build_sock_puppet.py`: builds the puppet in Blender by script (`pip install bpy`).
 - `tools/export_web.py`: turns `sock_puppet.blend` into `puppet.json` and the textures. Expects the .blend one folder up.
+
+## Full screen and TV
+
+Press **Full screen** (or the F key) to hide the controls and show only the stage, sideways. Tap **Controls** in the top right corner to get them back.
+
+On iPhone, Safari can't make a page full screen, so add the site to your home screen (Share, then Add to Home Screen) and open it from there. It opens straight to the bare stage. Turn the phone sideways and use Screen Mirroring to put it on the TV.
+
+On a computer plugged into a TV, Full screen fills the whole TV.

@@ -4,6 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <title>Sock puppet stage</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sock Puppets">
+<meta name="theme-color" content="#0b0506">
 <style>
   :root { color-scheme: dark; --bar: rgba(18, 10, 10, 0.72); --line: rgba(255, 235, 215, 0.16); --ink: #f4e9dc; --dim: #bba996; --accent: #e8b25c; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -30,6 +37,26 @@
   #preview { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); width: 168px; height: 126px; border-radius: 12px; border: 1px solid var(--line); background: #000; display: none; }
   #preview.show { display: block; }
   .hidden { display: none !important; }
+  /* show mode: only the stage, for a TV */
+  #exitshow { position: fixed; top: calc(10px + env(safe-area-inset-top)); right: calc(10px + env(safe-area-inset-right)); display: none; background: var(--bar); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); transition: opacity .6s; }
+  #rotate, #toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(14px + env(safe-area-inset-top)); max-width: calc(100% - 120px); background: var(--bar); border: 1px solid var(--line); border-radius: 12px; padding: 8px 12px; font-size: 14px; text-align: center; pointer-events: none; display: none; }
+  body.show #bar, body.show #title, body.show #preview { display: none !important; }
+  body.show #exitshow { display: block; }
+  body.show.idle #exitshow { opacity: 0; }
+  body.show.idle { cursor: none; }
+  body.show #toast.on { display: block; }
+  @media (orientation: portrait) { body.show #rotate { display: block; } body.show #toast.on { display: none; } }
+  /* phones held sideways: a shorter control bar so the stage stays in view */
+  @media (orientation: landscape) and (max-height: 520px) {
+    #title { display: none; }
+    #bar { grid-template-columns: 1fr 1fr; gap: 6px 10px; padding: 7px 9px; bottom: calc(6px + env(safe-area-inset-bottom)); width: min(940px, calc(100% - 16px - env(safe-area-inset-left) - env(safe-area-inset-right))); }
+    #bar .row:first-child, #status { grid-column: 1 / -1; }
+    #status { font-size: 12px; min-height: 0; }
+    button { padding: 6px 9px; } #talk { padding: 8px; }
+    .lbl { min-width: 0; }
+    input[type=range] { min-width: 90px; }
+    #preview { width: 120px; height: 90px; }
+  }
   @media (max-width: 520px) { .lbl { min-width: 0; } .facing button { font-size: 12px; } #preview { width: 120px; height: 90px; } }
 </style>
 <script type="importmap">
@@ -44,6 +71,9 @@
 <div id="loading"><div><div class="ring"></div><div id="loadmsg">Setting up the stage…</div></div></div>
 <div id="title">Sock puppet stage</div>
 <canvas id="preview" width="320" height="240" aria-hidden="true"></canvas>
+<button id="exitshow" aria-label="Leave full screen and show the controls">Controls</button>
+<div id="rotate" role="status">Turn your phone sideways to fill the TV.</div>
+<div id="toast" role="status"></div>
 
 <div id="bar">
   <div class="row">
@@ -51,6 +81,7 @@
     <button id="chatter" aria-pressed="false">Chatter</button>
     <button id="cam" aria-pressed="false">Use my hand</button>
     <button id="setfront" class="hidden" title="Point your hand at the camera, then press">Set front</button>
+    <button id="show" title="Full screen, sideways, with the controls hidden (key F)">Full screen</button>
   </div>
   <div class="row">
     <span class="lbl">Facing</span>
@@ -112,7 +143,7 @@ function resize() {
   const halfW = 0.31, halfH = 0.17;
   const d = Math.max(halfH / t, halfW / (t * camera.aspect));
   // on tall screens, lift the view so the puppet sits above the control bar
-  const lift = camera.aspect < 0.9 ? 0.06 : 0.0;
+  const lift = (camera.aspect < 0.9 && !document.body.classList.contains('show')) ? 0.06 : 0.0;
   camera.position.set(0.0, camTarget.y + 0.05 - lift, d);
   camera.lookAt(camTarget.x, camTarget.y - lift, 0);
   camera.updateProjectionMatrix();
@@ -551,6 +582,61 @@ function drawPreview(res) {
   }
   pctx.restore();
 }
+
+// ------------------------------------------------------------------ full screen show mode (for a TV)
+// Hides every control so only the stage shows, asks for real full screen where the browser allows it,
+// and locks the screen sideways where the browser allows that (Android Chrome). iPhone Safari has no
+// full screen for pages, so there the controls hide and Add to Home Screen gives true full screen.
+const root = document.documentElement, body = document.body;
+const showBtn = $('show'), exitBtn = $('exitshow'), toast = $('toast');
+const canFS = !!(root.requestFullscreen || root.webkitRequestFullscreen);
+const isFS = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
+const inApp = (window.matchMedia && matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) || navigator.standalone === true;
+let idleTimer = 0, toastTimer = 0;
+function poke() {
+  body.classList.remove('idle');
+  clearTimeout(idleTimer);
+  if (body.classList.contains('show')) idleTimer = setTimeout(() => body.classList.add('idle'), 2500);
+}
+function showToast(msg, ms = 7000) {
+  toast.textContent = msg; toast.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => toast.classList.remove('on'), ms);
+}
+async function enterShow() {
+  body.classList.add('show'); resize(); poke();
+  if (canFS && !isFS()) {
+    try { await (root.requestFullscreen ? root.requestFullscreen({ navigationUI: 'hide' }) : root.webkitRequestFullscreen()); } catch (e) { /* stays as a page without controls */ }
+  }
+  try { if (screen.orientation && screen.orientation.lock) await screen.orientation.lock('landscape'); } catch (e) { /* not allowed here; the rotate note covers it */ }
+  if (!isFS() && !inApp) {
+    showToast(/iPhone|iPod/.test(navigator.userAgent)
+      ? 'For true full screen on iPhone, tap Share, then Add to Home Screen, and open it from there.'
+      : 'Tap Controls, top right, to get the buttons back.');
+  }
+}
+function leaveShowUI() {
+  body.classList.remove('show', 'idle'); toast.classList.remove('on'); clearTimeout(idleTimer);
+  try { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } catch (e) { /* fine */ }
+  resize();
+}
+function exitShow() {
+  if (isFS()) { const r = (document.exitFullscreen || document.webkitExitFullscreen).call(document); if (r && r.catch) r.catch(() => {}); }
+  leaveShowUI();
+}
+showBtn.addEventListener('click', enterShow);
+exitBtn.addEventListener('click', exitShow);
+const onFSChange = () => { if (!isFS() && body.classList.contains('show') && canFS) leaveShowUI(); resize(); };
+document.addEventListener('fullscreenchange', onFSChange);
+document.addEventListener('webkitfullscreenchange', onFSChange);
+for (const ev of ['pointermove', 'pointerdown', 'keydown']) window.addEventListener(ev, poke, { passive: true });
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.repeat) return;
+  if (e.key === 'f' || e.key === 'F') (body.classList.contains('show') ? exitShow : enterShow)();
+  if (e.key === 'Escape' && body.classList.contains('show')) exitShow();
+});
+window.addEventListener('orientationchange', () => setTimeout(resize, 150));
+// opened from the home screen: start on the bare stage, with the Controls button a tap away
+if (inApp) { body.classList.add('show'); resize(); poke(); }
 
 // ------------------------------------------------------------------ animation
 const clock = new THREE.Clock();
