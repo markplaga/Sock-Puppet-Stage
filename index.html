@@ -58,6 +58,41 @@
     #preview { width: 120px; height: 90px; }
   }
   @media (max-width: 520px) { .lbl { min-width: 0; } .facing button { font-size: 12px; } #preview { width: 120px; height: 90px; } }
+  /* sheets: puppet picker and play together */
+  .sheet { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(5, 2, 2, 0.55); padding: calc(10px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) calc(10px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left)); }
+  .sheetbox { position: relative; width: min(860px, 100%); max-height: 100%; overflow: auto; background: rgba(24, 13, 12, 0.94); border: 1px solid var(--line); border-radius: 18px; padding: 16px 16px 18px; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+  .sheetbox h2 { margin: 0 40px 10px 2px; font-size: 19px; font-weight: 650; }
+  .sheetbox p { margin: 4px 2px 12px; }
+  #joinrow { position: sticky; bottom: -18px; margin: 0 -16px -18px; padding: 12px 16px 16px; background: rgba(24, 13, 12, 0.97); border-top: 1px solid var(--line); }
+  .x { position: absolute; top: 10px; right: 10px; width: 38px; height: 38px; padding: 0; border-radius: 50%; font-size: 17px; }
+  .dim { color: var(--dim); font-size: 13px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .card { display: grid; gap: 3px; padding: 6px 6px 9px; text-align: left; border-radius: 14px; }
+  .card img, .card .swatch { width: 100%; aspect-ratio: 4 / 3; border-radius: 9px; display: block; object-fit: cover; background: #120808; }
+  .card b { font-size: 14px; font-weight: 600; padding: 2px 3px 0; }
+  .card span { font-size: 12px; color: var(--dim); padding: 0 3px; line-height: 1.25; }
+  .card.on { background: rgba(232, 178, 92, 0.22); border-color: rgba(232, 178, 92, 0.85); }
+  .field { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--dim); margin: 4px 2px 10px; flex-wrap: wrap; }
+  input[type=text] { font: inherit; color: var(--ink); background: rgba(255, 240, 225, 0.07); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; }
+  #codein { width: 7.5em; text-transform: uppercase; letter-spacing: .2em; font-weight: 600; }
+  button.primary { background: rgba(232, 178, 92, 0.32); border-color: rgba(232, 178, 92, 0.85); font-weight: 600; }
+  .stack { display: grid; gap: 10px; max-width: 460px; }
+  .invite { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .invite canvas { width: 168px; height: 168px; border-radius: 10px; background: #fff; image-rendering: pixelated; }
+  #codebig { font-size: 44px; font-weight: 700; letter-spacing: .14em; line-height: 1.1; color: var(--accent); }
+  #linktext { word-break: break-all; margin: 2px 0 10px; }
+  #roster { display: grid; gap: 4px; margin: 6px 2px 12px; font-size: 14px; }
+  #roster .who { display: flex; gap: 8px; align-items: baseline; }
+  #roster .who i { font-style: normal; color: var(--dim); font-size: 12px; }
+  /* join card on the TV picture */
+  #joincard { position: fixed; z-index: 5; top: calc(12px + env(safe-area-inset-top)); left: calc(12px + env(safe-area-inset-left)); display: none; gap: 12px; align-items: center; background: rgba(18, 10, 10, 0.78); border: 1px solid var(--line); border-radius: 14px; padding: 10px 14px 10px 10px; pointer-events: none; }
+  #joincard canvas { width: 112px; height: 112px; border-radius: 6px; background: #fff; image-rendering: pixelated; }
+  #joincard .jc1 { font-size: 14px; color: var(--dim); }
+  #joincard .jc2 { font-size: 34px; font-weight: 700; letter-spacing: .14em; color: var(--accent); line-height: 1.15; }
+  #joincard .jc3 { font-size: 12px; color: var(--dim); max-width: 240px; overflow-wrap: anywhere; }
+  body.inroom.codeon.show #joincard, body.inroom.codeon.tv #joincard { display: flex; }
+  body.tv #bar .row:not(:first-child) { display: none; }
+  @media (max-height: 520px) { #joincard canvas { width: 84px; height: 84px; } #joincard .jc2 { font-size: 26px; } }
 </style>
 <script type="importmap">
 { "imports": {
@@ -75,6 +110,53 @@
 <div id="rotate" role="status">Turn your phone sideways to fill the TV.</div>
 <div id="toast" role="status"></div>
 
+<div id="joincard" aria-hidden="true"><canvas id="qrsmall" width="224" height="224"></canvas><div><div class="jc1">Join the puppet show</div><div class="jc2" id="jccode"></div><div class="jc3" id="jcurl"></div></div></div>
+
+<div id="picker" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="pickertitle">
+  <div class="sheetbox">
+    <button class="x" data-close aria-label="Close">✕</button>
+    <h2 id="pickertitle">Pick your puppet</h2>
+    <div id="cards" class="cards" role="listbox" aria-label="Puppets"></div>
+    <label class="field">Your name <input id="myname" type="text" maxlength="20" placeholder="optional" autocomplete="nickname"></label>
+    <div id="joinrow" class="row hidden">
+      <label class="field" style="margin:0"><input id="usecam" type="checkbox" checked> Use my hand (camera)</label>
+      <button id="goon" class="primary">Go on stage</button>
+      <button id="justwatch">Just watch</button>
+    </div>
+  </div>
+</div>
+
+<div id="together" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="togethertitle">
+  <div class="sheetbox">
+    <button class="x" data-close aria-label="Close">✕</button>
+    <h2 id="togethertitle">Play together</h2>
+    <div id="lobby" class="stack">
+      <p class="dim">Friends open the link on their own phones or computers, pick a puppet and work it with their hand. Everyone sees the same stage.</p>
+      <button id="startshow" class="primary">Start a show</button>
+      <button id="starttv">Use this screen as the TV</button>
+      <div class="row"><input id="codein" type="text" maxlength="4" placeholder="CODE" autocapitalize="characters" autocomplete="off" spellcheck="false" aria-label="Show code"><button id="joinbtn">Join a show</button></div>
+    </div>
+    <div id="inshow" class="hidden">
+      <div class="invite">
+        <canvas id="qr" width="336" height="336" aria-label="QR code that opens this show"></canvas>
+        <div>
+          <div class="dim">Show code</div>
+          <div id="codebig"></div>
+          <div id="linktext" class="dim"></div>
+          <div class="row"><button id="copylink">Copy link</button><button id="sharelink" class="hidden">Share</button></div>
+        </div>
+      </div>
+      <div id="roster" aria-live="polite"></div>
+      <div id="linknote" class="dim" role="status"></div>
+      <div class="row" style="margin-top:10px">
+        <button id="roletoggle"></button>
+        <button id="codetoggle"></button>
+        <button id="leaveshow">Leave the show</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="bar">
   <div class="row">
     <button id="talk" aria-label="Hold to open the mouth">Hold to talk</button>
@@ -82,6 +164,8 @@
     <button id="cam" aria-pressed="false">Use my hand</button>
     <button id="setfront" class="hidden" title="Point your hand at the camera, then press">Set front</button>
     <button id="show" title="Full screen, sideways, with the controls hidden (key F)">Full screen</button>
+    <button id="puppets">Puppets</button>
+    <button id="togetherbtn">Play together</button>
   </div>
   <div class="row">
     <span class="lbl">Facing</span>
@@ -105,6 +189,9 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { createPuppetKit, PUPPETS, puppetById } from './puppets.js';
+import { Room, newRoomCode, cleanCode, newId } from './room.js';
+import qrcode from './vendor/qrcode.mjs';
 
 const $ = (id) => document.getElementById(id);
 const statusEl = $('status');
@@ -134,19 +221,25 @@ scene.environmentIntensity = 0.10;
 
 const camera = new THREE.PerspectiveCamera(22, 1, 0.02, 20);
 const camTarget = new THREE.Vector3(0, 0.035, 0);
-function resize() {
-  const w = window.innerWidth, h = window.innerHeight;
-  renderer.setSize(w, h, false);
-  camera.aspect = w / h;
-  // keep at least 0.62 m of stage across and 0.34 m top to bottom in view
+// how much stage must be in view, across, from the center (grows as more puppets come on)
+let stageHalf = 0.31, stageHalfT = 0.31;
+function placeCamera() {
+  // keep the whole cast across and 0.34 m top to bottom in view
   const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const halfW = 0.31, halfH = 0.17;
+  const halfW = stageHalf, halfH = 0.17;
   const d = Math.max(halfH / t, halfW / (t * camera.aspect));
   // on tall screens, lift the view so the puppet sits above the control bar
   const lift = (camera.aspect < 0.9 && !document.body.classList.contains('show')) ? 0.06 : 0.0;
   camera.position.set(0.0, camTarget.y + 0.05 - lift, d);
   camera.lookAt(camTarget.x, camTarget.y - lift, 0);
+  camera.far = d + 3;
   camera.updateProjectionMatrix();
+}
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false);
+  camera.aspect = w / h;
+  placeCamera();
 }
 window.addEventListener('resize', resize);
 resize();
@@ -234,9 +327,11 @@ valance.position.set(0, -0.56, 0.155); scene.add(valance);
 
 const topValance = drape(2.6, 0.3, 26, 0.03, velvetDeep, 260, 8);
 topValance.position.set(0, 0.32, 0.10); scene.add(topValance);
+const sideDrapes = [];
 for (const s of [-1, 1]) {
   const side = drape(0.5, 1.6, 5, 0.06, velvetDeep, 60, 20);
   side.position.set(s * 0.56, 0.2, 0.08); scene.add(side);
+  sideDrapes.push({ mesh: side, side: s });
 }
 
 const woodMat = new THREE.MeshPhysicalMaterial({ map: woodTex, roughness: 0.42, clearcoat: 0.55, clearcoatRoughness: 0.18 });
@@ -266,94 +361,19 @@ pool.position.set(0.25, 0.7, 0.5); pool.target.position.set(-0.08, 0.05, -0.44);
 const foot = new THREE.PointLight(lin(1.0, 0.7, 0.45), 0.25, 0, 2);
 foot.position.set(0.05, -0.03, 0.42); scene.add(foot);
 
+key.shadow.mapSize.set(2048, 2048);
 scene.add(new THREE.HemisphereLight(lin(0.35, 0.3, 0.32), lin(0.08, 0.02, 0.02), 0.25));
 
-// ------------------------------------------------------------------ puppet materials
-const TEAL = lin(0.006, 0.072, 0.080), CREAM = lin(0.62, 0.52, 0.36), RUST = lin(0.40, 0.085, 0.035);
-const knitUniforms = { uKnitAO: { value: knitAO }, uTeal: { value: TEAL }, uCream: { value: CREAM }, uRust: { value: RUST } };
-
-// shared shader code: stripe colors by stitch row, per-stitch and ply variation, yarn cavity shading
-const KNIT_FRAG_HEAD = /* glsl */`
-varying vec2 vKUv;
-uniform sampler2D uKnitAO;
-uniform vec3 uTeal, uCream, uRust;
-vec3 knitStripe(float row) {
-  vec3 c = uTeal;
-  if (row >= 10.0 && row < 25.0) c = (row >= 16.0 && row < 19.0) ? uRust : uCream;
-  if (row >= 40.0 && row < 55.0) c = (row >= 46.0 && row < 49.0) ? uRust : uCream;
-  if (row >= 84.0 && row < 99.0) c = (row >= 90.0 && row < 93.0) ? uRust : uCream;
-  return c;
-}
-vec3 knitColor(vec2 uv) {
-  float vb = 1.0 - uv.y;                       // glTF stores V flipped; Blender's V counts 8 stitch rows per unit
-  vec3 kao = texture2D(uKnitAO, uv).rgb;       // r = cavity, g = per-stitch random, b = ply
-  vec3 c = knitStripe(floor(vb * 8.0));
-  c *= 0.86 + 0.26 * kao.g;
-  c *= 0.82 + 0.34 * kao.b;
-  c *= kao.r;
-  return c;
-}
-`;
-function knitPatch(shader, extra = {}) {
-  Object.assign(shader.uniforms, knitUniforms, extra);
-  shader.vertexShader = shader.vertexShader
-    .replace('#include <common>', '#include <common>\nvarying vec2 vKUv;')
-    .replace('#include <uv_vertex>', '#include <uv_vertex>\nvKUv = uv;');
-  shader.fragmentShader = shader.fragmentShader
-    .replace('#include <common>', '#include <common>\n' + KNIT_FRAG_HEAD)
-    .replace('#include <map_fragment>', 'diffuseColor.rgb = knitColor(vKUv);');
-}
-
-const knitMat = new THREE.MeshPhysicalMaterial({
-  color: 0xffffff, roughness: 0.9, sheen: 0.8, sheenRoughness: 0.55, sheenColor: lin(0.75, 0.85, 0.9),
-  specularIntensity: 0.25, normalMap: knitNormal, normalScale: new THREE.Vector2(0.85, -0.85),
-});
-knitMat.onBeforeCompile = (s) => knitPatch(s);
-knitMat.customProgramCacheKey = () => 'knit';
-
-// fuzz: a few skinned shells pushed out along the normal; each keeps only the longer fibers
-const FUZZ_LAYERS = 4, FUZZ_STEP = 0.00032;
-function fuzzMaterial(i) {
-  const f = (i + 1) / FUZZ_LAYERS;
-  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1.0, side: THREE.FrontSide });
-  m.onBeforeCompile = (s) => {
-    knitPatch(s, { uFuzz: { value: fuzzTex }, uShell: { value: FUZZ_STEP * (i + 1) }, uCut: { value: 0.25 + 0.6 * f } });
-    s.vertexShader = s.vertexShader
-      .replace('#include <common>', '#include <common>\nuniform float uShell;')
-      .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed += normalize(objectNormal) * uShell;');
-    s.fragmentShader = s.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform sampler2D uFuzz;\nuniform float uCut;')
-      .replace('diffuseColor.rgb = knitColor(vKUv);',
-        'float fz = texture2D(uFuzz, vKUv * vec2(1.0, 1.4)).r;\nif (fz < uCut) discard;\ndiffuseColor.rgb = knitColor(vKUv) * (1.05 + 0.25 * fz);');
-  };
-  m.customProgramCacheKey = () => 'fuzz' + i;
-  return m;
-}
-
-feltNormal.repeat.set(7, 7);
-const felt = (c, sheenC) => new THREE.MeshPhysicalMaterial({ color: c, roughness: 0.95, sheen: 1.0, sheenRoughness: 0.35, sheenColor: sheenC, specularIntensity: 0.2, normalMap: feltNormal, normalScale: new THREE.Vector2(0.5, -0.5) });
-const plastic = (c, rough, coat) => new THREE.MeshPhysicalMaterial({ color: c, roughness: rough, clearcoat: coat, clearcoatRoughness: 0.06 });
-const MATS = {
-  KnitWool: knitMat,
-  MouthFelt: felt(lin(0.17, 0.012, 0.018), lin(0.6, 0.2, 0.22)),
-  TongueFelt: felt(lin(0.34, 0.045, 0.055), lin(0.8, 0.35, 0.35)),
-  ButtonBlack: plastic(lin(0.008, 0.008, 0.01), 0.22, 0.8),
-  ButtonCream: plastic(lin(0.72, 0.60, 0.42), 0.3, 0.5),
-  ThreadCream: felt(lin(0.7, 0.62, 0.48), lin(0.9, 0.85, 0.75)),
-  ThreadRed: felt(lin(0.45, 0.03, 0.03), lin(0.8, 0.3, 0.3)),
+// ------------------------------------------------------------------ the cast: one puppet per performer
+// The sock model loads once; every puppet on stage is a copy of it dressed from the wardrobe in puppets.js.
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('sps.' + k); return v === null ? d : v; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem('sps.' + k, v); } catch (e) { /* private mode */ } },
 };
-
-// ------------------------------------------------------------------ puppet rig: hand position > yaw (forearm axis) > nod (wrist) > model
-const hand = new THREE.Group();      // follows the hand across the stage
-const yawG = new THREE.Group();      // turns about the forearm
-const nodG = new THREE.Group();      // nods about the wrist bend
-hand.add(yawG); yawG.add(nodG);
-nodG.position.set(0.06, 0, 0);       // the model's forearm axis sits at x = -0.06
-scene.add(hand);
-
-let jawUp = null, jawLo = null, upRest = null, loRest = null;
-const OPEN_MAX = THREE.MathUtils.degToRad(48);
-const AXIS_Z = new THREE.Vector3(0, 0, 1), qTmp = new THREE.Quaternion();
+const ME = { id: newId(), name: store.get('name', ''), puppet: puppetById(store.get('puppet', 'teal')).id, joined: Date.now(), role: 'play' };
+const MAX_ON_STAGE = 6, SPACING = 0.30;
+const actors = new Map();             // performer id -> Actor
+let kit = null, myActor = null, room = null, castReady = false;
 
 // The page host serves the model as glTF JSON with its binary buffer embedded as base64.
 // Rebuild a GLB in memory so nothing needs a data: URL fetch.
@@ -368,7 +388,7 @@ async function loadPuppet(url) {
       const { done, value } = await reader.read();
       if (done) break;
       parts.push(value); got += value.length;
-      $('loadmsg').textContent = `Bringing out the puppet… ${Math.min(99, Math.round(got / total * 100))}%`;
+      $('loadmsg').textContent = `Bringing out the puppets… ${Math.min(99, Math.round(got / total * 100))}%`;
     }
     text = new TextDecoder().decode(await new Blob(parts).arrayBuffer());
   } else text = await res.text();
@@ -392,45 +412,85 @@ async function loadPuppet(url) {
 }
 
 loadPuppet('./puppet.json').then((gltf) => {
-  const model = gltf.scene;
-  const knitMeshes = [];
-  model.traverse((o) => {
-    if (o.isBone && o.name === 'jaw_upper') jawUp = o;
-    if (o.isBone && o.name === 'jaw_lower') jawLo = o;
-    if (o.isMesh) {
-      const m = MATS[o.material.name];
-      if (m) o.material = m;
-      o.castShadow = true; o.receiveShadow = true;
-      o.frustumCulled = false;        // skinned bounds move with the jaw
-      if (o.material === knitMat) knitMeshes.push(o);
-    }
-  });
-  for (const km of knitMeshes) {
-    for (let i = 0; i < FUZZ_LAYERS; i++) {
-      const shell = new THREE.SkinnedMesh(km.geometry, fuzzMaterial(i));
-      shell.bind(km.skeleton, km.bindMatrix);
-      shell.frustumCulled = false; shell.castShadow = false; shell.receiveShadow = true;
-      shell.name = 'fuzz' + i;
-      km.parent.add(shell);
-      fuzzShells.push(shell);
-    }
-  }
-  upRest = jawUp.quaternion.clone(); loRest = jawLo.quaternion.clone();
-  nodG.add(model);
+  kit = createPuppetKit({ base: gltf.scene, renderer, tex: { knitAO, knitNormal, feltNormal, fuzzTex } });
+  try { renderThumbs(); } catch (e) { console.warn('thumbnails', e); }
+  syncCast();
+  castReady = true;
   $('loading').style.opacity = 0;
   setTimeout(() => $('loading').remove(), 600);
+  openFromLink();
 }).catch((err) => {
   $('loadmsg').textContent = 'The puppet file could not be loaded.';
   console.error(err);
 });
-const fuzzShells = [];
+
+// who is on stage, in a fixed order every device agrees on: by when they joined
+function performers() {
+  const list = [];
+  if (ME.role === 'play') list.push({ id: ME.id, puppet: ME.puppet, joined: ME.joined, name: ME.name, me: true });
+  if (room) for (const p of room.peers.values()) if (p.role === 'play') list.push(p);
+  list.sort((a, b) => (a.joined - b.joined) || (a.id < b.id ? -1 : 1));
+  return list;
+}
+function syncCast() {
+  if (!kit) return;
+  const shown = performers().slice(0, MAX_ON_STAGE);
+  const keep = new Set(shown.map((p) => p.id));
+  for (const [id, a] of actors) if (!keep.has(id)) { scene.remove(a.hand); actors.delete(id); }
+  const n = shown.length;
+  shown.forEach((p, i) => {
+    let a = actors.get(p.id);
+    const fresh = !a;
+    if (fresh) { a = new kit.Actor(p.puppet); actors.set(p.id, a); scene.add(a.hand); }
+    else a.setVariant(p.puppet);
+    a.S.slotT = (i - (n - 1) / 2) * SPACING;
+    a.S.rangeT = n > 1 ? 0.11 : 0.2;
+    if (fresh) {
+      a.S.slot = a.S.slotT; a.S.range = a.S.rangeT;
+      a.S.enter = castReady ? 0 : 1;          // newcomers pop up from below the playboard
+      if (!p.me) { a.S.facingT = a.S.facing = a.S.slotT > 0 ? -0.5 : 0.5; }
+    }
+  });
+  stageHalfT = n > 1 ? (n - 1) * SPACING / 2 + 0.27 : 0.31;
+  myActor = actors.get(ME.id) || null;
+  if (ME.role === 'play' && !myActor && room) say('The stage is full, six puppets at most. You can watch until someone leaves.', true);
+  updateRoster();
+}
+
+// picture of each puppet for the picker, drawn once with the stage's own lights
+const thumbs = {};
+function renderThumbs() {
+  const W = 240, H = 180, pr = renderer.getPixelRatio();
+  const cv = renderer.domElement;
+  if (cv.width < W * pr || cv.height < H * pr) return;
+  const savedPos = camera.position.clone(), savedAspect = camera.aspect;
+  camera.aspect = W / H; camera.position.set(0.05, 0.08, 0.66); camera.lookAt(0.055, 0.05, 0); camera.updateProjectionMatrix();
+  renderer.setScissorTest(true); renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
+  const a = new kit.Actor(PUPPETS[0].id);
+  scene.add(a.hand);
+  for (const p of PUPPETS) {
+    a.setVariant(p.id);
+    Object.assign(a.S, { facing: 0.45, facingT: 0.45, mouth: 0.3, mouthT: 0.3, enter: 1, slot: 0, slotT: 0, nod: 0.05, nodT: 0.05 });
+    a.update(0, 1.2);
+    renderer.render(scene, camera);
+    const c = document.createElement('canvas'); c.width = W * pr; c.height = H * pr;
+    c.getContext('2d').drawImage(cv, 0, cv.height - H * pr, W * pr, H * pr, 0, 0, W * pr, H * pr);
+    thumbs[p.id] = c.toDataURL('image/jpeg', 0.86);
+  }
+  scene.remove(a.hand);
+  renderer.setScissorTest(false);
+  camera.aspect = savedAspect; camera.position.copy(savedPos);
+  resize();
+  buildCards();
+}
 
 // ------------------------------------------------------------------ controls state
+// my puppet's targets; the Actor smooths them, and in a show they are sent to everyone
 const S = {
-  facing: 0.5, facingT: 0.5,          // -1 left profile, 0 front, +1 right profile
-  mouth: 0, mouthT: 0,
-  x: 0.0, y: 0.0, xT: 0.0, yT: 0.0,   // stage position (m)
-  nod: 0, nodT: 0,
+  facingT: 0.5,                       // -1 left profile, 0 front, +1 right profile
+  mouthT: 0,
+  xT: 0.0, yT: 0.0,                   // place in my part of the stage, -1..1 each way
+  nodT: 0,
   talkHeld: false, chatter: false,
   handActive: false, lastHandT: 0,
 };
@@ -452,6 +512,7 @@ talk.addEventListener('pointerup', () => press(false));
 talk.addEventListener('pointercancel', () => press(false));
 talk.addEventListener('contextmenu', (e) => e.preventDefault());
 window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range') return;
   if (e.target.tagName === 'INPUT' && e.key !== ' ') return;
   if (e.key === ' ') { e.preventDefault(); if (!e.repeat) press(true); }
   if (e.key === 'ArrowLeft') setFacing(Math.round((S.facingT - 0.25) * 4) / 4);
@@ -471,8 +532,9 @@ canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clie
 canvas.addEventListener('pointermove', (e) => {
   if (!drag || S.handActive) return;
   const k = 0.62 / Math.min(window.innerWidth, window.innerHeight * camera.aspect);
-  S.xT = THREE.MathUtils.clamp(drag.sx + (e.clientX - drag.x) * k, -0.2, 0.2);
-  S.yT = THREE.MathUtils.clamp(drag.sy - (e.clientY - drag.y) * k, -0.07, 0.04);
+  const range = myActor ? myActor.S.range : 0.2;
+  S.xT = THREE.MathUtils.clamp(drag.sx + (e.clientX - drag.x) * k / range, -1, 1);
+  S.yT = THREE.MathUtils.clamp(drag.sy - (e.clientY - drag.y) * k / 0.055, -1, 1);
 });
 const endDrag = () => { drag = null; };
 canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointercancel', endDrag);
@@ -566,8 +628,9 @@ function trackHand(now) {
 
   // position: palm center across the camera image
   const pc = avg(lm, [0, 5, 17]);
-  S.xT = THREE.MathUtils.clamp((0.5 - pc.x) * 0.5, -0.2, 0.2);
-  S.yT = THREE.MathUtils.clamp((0.55 - pc.y) * 0.22, -0.07, 0.04);
+  S.xT = THREE.MathUtils.clamp((0.5 - pc.x) * 2.5, -1, 1);
+  const lift = (0.55 - pc.y) * 0.22;
+  S.yT = THREE.MathUtils.clamp(lift >= 0 ? lift / 0.04 : lift / 0.07, -1, 1);
 }
 function drawPreview(res) {
   const W = preview.width, H = preview.height;
@@ -582,6 +645,173 @@ function drawPreview(res) {
   }
   pctx.restore();
 }
+
+// ------------------------------------------------------------------ puppet picker
+const picker = $('picker'), together = $('together'), cardsEl = $('cards');
+let pendingJoin = null;                 // a show code waiting for the player to pick a puppet
+function swatchStyle(p) {
+  const hex = (c) => '#' + c.getHexString(THREE.SRGBColorSpace);
+  const [a, b, c] = p.colors.map(hex);
+  if (p.pat[0] === 4) return 'background: linear-gradient(180deg,#c0392b,#e67e22,#f1c40f,#27ae60,#2980b9,#8e44ad)';
+  if (p.pat[0] === 1 || p.pat[0] === 0) return `background: repeating-linear-gradient(180deg, ${a} 0 14px, ${b} 14px 24px, ${c} 24px 27px)`;
+  if (p.pat[0] === 3) return `background: conic-gradient(from 45deg, ${a} 25%, ${b} 0 50%, ${a} 0 75%, ${b} 0) 0 0 / 34px 46px`;
+  if (p.pat[0] === 5) return `background: radial-gradient(${b} 22%, transparent 24%) 0 0 / 22px 22px, ${a}`;
+  return `background: linear-gradient(160deg, ${a}, ${b})`;
+}
+function buildCards() {
+  cardsEl.textContent = '';
+  for (const p of PUPPETS) {
+    const b = document.createElement('button');
+    b.className = 'card' + (p.id === ME.puppet ? ' on' : '');
+    b.setAttribute('role', 'option'); b.setAttribute('aria-selected', p.id === ME.puppet);
+    b.dataset.id = p.id;
+    let pic;
+    if (thumbs[p.id]) { pic = document.createElement('img'); pic.src = thumbs[p.id]; pic.alt = ''; }
+    else { pic = document.createElement('div'); pic.className = 'swatch'; pic.setAttribute('style', swatchStyle(p)); }
+    const nm = document.createElement('b'); nm.textContent = p.name;
+    const bl = document.createElement('span'); bl.textContent = p.blurb;
+    b.append(pic, nm, bl);
+    b.addEventListener('click', () => choosePuppet(p.id));
+    cardsEl.append(b);
+  }
+}
+buildCards();
+function choosePuppet(id) {
+  ME.puppet = puppetById(id).id; store.set('puppet', ME.puppet);
+  cardsEl.querySelectorAll('.card').forEach((c) => { const on = c.dataset.id === ME.puppet; c.classList.toggle('on', on); c.setAttribute('aria-selected', on); });
+  syncCast();
+  if (room) room.hello();
+}
+const nameIn = $('myname');
+nameIn.value = ME.name;
+nameIn.addEventListener('input', () => { ME.name = nameIn.value.trim().slice(0, 20); store.set('name', ME.name); if (room) room.hello(); updateRoster(); });
+
+function openSheet(el) { for (const s of [picker, together]) s.classList.toggle('hidden', s !== el); }
+function closeSheets() { picker.classList.add('hidden'); together.classList.add('hidden'); pendingJoin = null; }
+document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeSheets));
+for (const s of [picker, together]) s.addEventListener('pointerdown', (e) => { if (e.target === s) closeSheets(); });
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(); });
+
+function openPicker(joinCode = null) {
+  pendingJoin = joinCode;
+  $('pickertitle').textContent = joinCode ? `Join show ${joinCode}: pick your puppet` : 'Pick your puppet';
+  $('joinrow').classList.toggle('hidden', !joinCode);
+  openSheet(picker);
+}
+$('puppets').addEventListener('click', () => openPicker());
+$('goon').addEventListener('click', () => {
+  const code = pendingJoin; closeSheets();
+  if (code) joinShow(code, 'play');
+  if ($('usecam').checked && !stream) startHand();
+});
+$('justwatch').addEventListener('click', () => { const code = pendingJoin; closeSheets(); if (code) joinShow(code, 'tv'); });
+
+// ------------------------------------------------------------------ play together: shows, codes and invites
+const body0 = document.body;
+let codeOnScreen = true, linkState = 'down';
+function inviteURL(code) { return location.origin + location.pathname + '#join=' + code; }
+function shortURL() { return (location.host + location.pathname).replace(/index\.html$/, '').replace(/\/$/, ''); }
+function drawQR(canvasEl, text) {
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  const n = q.getModuleCount(), quiet = 2, size = canvasEl.width, cell = Math.floor(size / (n + quiet * 2));
+  const off = Math.floor((size - cell * n) / 2);
+  const g = canvasEl.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, size, size); g.fillStyle = '#000';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) g.fillRect(off + c * cell, off + r * cell, cell, cell);
+}
+function joinShow(code, role) {
+  if (room) room.leave();
+  ME.role = role; ME.joined = Date.now();
+  room = new Room({
+    code, me: ME,
+    onChange: () => syncCast(),
+    onPose: (id, p) => {
+      const a = actors.get(id); if (!a) return;
+      Object.assign(a.S, { mouthT: p.m, facingT: p.f, xT: p.x, yT: p.y, nodT: p.n, handActive: p.h });
+    },
+    onLink: (s) => { linkState = s; updateRoster(); },
+  });
+  try { history.replaceState(null, '', '#join=' + code); } catch (e) { /* */ }
+  const url = inviteURL(code);
+  drawQR($('qr'), url); drawQR($('qrsmall'), url);
+  $('codebig').textContent = code; $('jccode').textContent = code;
+  $('linktext').textContent = url;
+  $('jcurl').textContent = 'Scan, or open ' + shortURL() + ' and enter the code';
+  $('title').textContent = 'Sock puppet stage · show ' + code;
+  body0.classList.add('inroom');
+  body0.classList.toggle('tv', role === 'tv');
+  body0.classList.toggle('codeon', codeOnScreen);
+  $('lobby').classList.add('hidden'); $('inshow').classList.remove('hidden');
+  syncCast();
+  say(role === 'tv' ? `This screen shows the stage for show ${code}. Players join from their phones.` : `You're in show ${code}. Send friends the link or the code.`);
+}
+function leaveShow() {
+  if (room) room.leave();
+  room = null; ME.role = 'play';
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* */ }
+  body0.classList.remove('inroom', 'tv');
+  $('title').textContent = 'Sock puppet stage';
+  $('lobby').classList.remove('hidden'); $('inshow').classList.add('hidden');
+  syncCast();
+  say('You left the show. Your puppet is back on its own stage.');
+}
+function updateRoster() {
+  const r = $('roster'); if (!r) return;
+  r.textContent = '';
+  const list = performers();
+  const tvs = (ME.role === 'tv' ? 1 : 0) + (room ? [...room.peers.values()].filter((p) => p.role === 'tv').length : 0);
+  const head = document.createElement('div'); head.className = 'dim';
+  head.textContent = list.length ? `On stage: ${Math.min(list.length, MAX_ON_STAGE)} of ${MAX_ON_STAGE}` + (tvs ? ` · watching: ${tvs}` : '') : 'Nobody is on stage yet.';
+  r.append(head);
+  list.forEach((p, i) => {
+    const row = document.createElement('div'); row.className = 'who';
+    const nm = document.createElement('span'); nm.textContent = (p.me ? 'You' + (ME.name ? ` (${ME.name})` : '') : (p.name || 'A friend'));
+    const pz = document.createElement('i'); pz.textContent = puppetById(p.puppet).name + (i >= MAX_ON_STAGE ? ', waiting for a spot' : '');
+    row.append(nm, pz); r.append(row);
+  });
+  if (room) $('linknote').textContent = linkState === 'up' ? 'Connected. Moves are shared live.' : 'Connecting to the show… If this stays, the internet connection may be blocking it.';
+  $('roletoggle').textContent = ME.role === 'tv' ? 'Put my puppet on stage too' : 'Make this screen just the TV';
+  $('codetoggle').textContent = codeOnScreen ? 'Hide the code on the TV' : 'Show the code on the TV';
+}
+$('togetherbtn').addEventListener('click', () => { updateRoster(); openSheet(together); });
+$('startshow').addEventListener('click', () => { joinShow(newRoomCode(), 'play'); updateRoster(); });
+$('starttv').addEventListener('click', () => { joinShow(newRoomCode(), 'tv'); closeSheets(); enterShow(); });
+const codeIn = $('codein');
+codeIn.addEventListener('input', () => { codeIn.value = cleanCode(codeIn.value); });
+const tryJoin = () => { const c = cleanCode(codeIn.value); if (c.length !== 4) { codeIn.focus(); return; } openPicker(c); };
+$('joinbtn').addEventListener('click', tryJoin);
+codeIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryJoin(); });
+$('leaveshow').addEventListener('click', () => { leaveShow(); updateRoster(); });
+$('roletoggle').addEventListener('click', () => {
+  if (!room) return;
+  ME.role = ME.role === 'tv' ? 'play' : 'tv'; ME.joined = Date.now();
+  body0.classList.toggle('tv', ME.role === 'tv');
+  room.hello(); syncCast();
+});
+$('codetoggle').addEventListener('click', () => { codeOnScreen = !codeOnScreen; body0.classList.toggle('codeon', codeOnScreen); updateRoster(); });
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' || e.repeat) return;
+  if ((e.key === 'q' || e.key === 'Q') && room) { codeOnScreen = !codeOnScreen; body0.classList.toggle('codeon', codeOnScreen); updateRoster(); }
+});
+$('copylink').addEventListener('click', async () => {
+  if (!room) return;
+  try { await navigator.clipboard.writeText(inviteURL(room.code)); $('copylink').textContent = 'Copied'; setTimeout(() => ($('copylink').textContent = 'Copy link'), 1800); }
+  catch (e) { say('Copy did not work here. The link is shown above the button.', true); }
+});
+if (navigator.share) {
+  $('sharelink').classList.remove('hidden');
+  $('sharelink').addEventListener('click', () => { if (room) navigator.share({ title: 'Join my sock puppet show', text: `Show code ${room.code}`, url: inviteURL(room.code) }).catch(() => {}); });
+}
+// a link with #join=CODE opens the picker for that show
+function openFromLink() {
+  const m = /[#&?]join=([A-Za-z]{4})/.exec(location.hash + location.search);
+  if (!m) return;
+  const code = cleanCode(m[1]);
+  if (code.length === 4 && (!room || room.code !== code)) openPicker(code);
+}
+window.addEventListener('hashchange', () => { if (castReady) openFromLink(); });
+window.addEventListener('pagehide', () => { if (room) room.leave(); });
+window.addEventListener('pageshow', (e) => { if (e.persisted && room) location.reload(); });
 
 // ------------------------------------------------------------------ full screen show mode (for a TV)
 // Hides every control so only the stage shows, asks for real full screen where the browser allows it,
@@ -640,14 +870,14 @@ if (inApp) { body.classList.add('show'); resize(); poke(); }
 
 // ------------------------------------------------------------------ animation
 const clock = new THREE.Clock();
-let chatterPhase = 0;
+let chatterPhase = 0, lastPoseSent = 0, lightHalf = 0;
 function damp(cur, target, rate, dt) { return target + (cur - target) * Math.exp(-rate * dt); }
 
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime, now = performance.now();
   trackHand(now);
 
-  // mouth target from the button, chatter or hand
+  // my mouth: from the button, chatter or hand
   if (!S.handActive) {
     if (S.talkHeld) S.mouthT = 0.85;
     else if (S.chatter) {
@@ -655,27 +885,26 @@ renderer.setAnimationLoop(() => {
       const syl = Math.max(0, Math.sin(chatterPhase)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 1.9 + Math.sin(t * 0.37) * 3)));
       S.mouthT = (Math.sin(t * 0.45) > -0.75) ? syl : 0;
     } else S.mouthT = 0;
+    S.nodT *= Math.exp(-0.6 * dt);
   }
-  S.mouth = damp(S.mouth, S.mouthT, S.handActive ? 22 : 18, dt);
-  S.facing = damp(S.facing, S.facingT, S.handActive ? 9 : 6, dt);
-  S.x = damp(S.x, S.xT, 8, dt); S.y = damp(S.y, S.yT, 8, dt);
-  S.nod = damp(S.nod, S.nodT, 6, dt);
-  if (!S.handActive) S.nodT *= Math.exp(-0.6 * dt);
-
-  // idle life: breathing bob, slight sway, a lift of the head while talking
-  const bob = S.handActive ? 0 : 0.004 * Math.sin(t * 1.7) + 0.002 * Math.sin(t * 0.63);
-  hand.position.set(S.x, S.y + bob, 0);
-  hand.rotation.z = (S.handActive ? 0 : 0.025 * Math.sin(t * 0.9)) - (S.x - S.xT) * 0.6;
-  // facing: -1 = head points to screen left, 0 = at the camera, +1 = screen right
-  yawG.rotation.y = -Math.PI / 2 + S.facing * Math.PI / 2;
-  // nod about the wrist (model's lateral axis = Z): small downward tilt toward the audience, lifts when the mouth opens
-  nodG.rotation.z = -0.12 + S.nod + 0.10 * S.mouth;
-
-  if (jawUp) {
-    const a = S.mouth * OPEN_MAX;
-    jawUp.quaternion.copy(upRest).premultiply(qTmp.setFromAxisAngle(AXIS_Z, 0.42 * a));
-    jawLo.quaternion.copy(loRest).premultiply(qTmp.setFromAxisAngle(AXIS_Z, -0.58 * a));
+  if (myActor) Object.assign(myActor.S, { mouthT: S.mouthT, facingT: S.facingT, xT: S.xT, yT: S.yT, nodT: S.nodT, handActive: S.handActive });
+  if (room && ME.role === 'play' && now - lastPoseSent > 66) {
+    lastPoseSent = now;
+    room.pose({ m: S.mouthT, f: S.facingT, x: S.xT, y: S.yT, n: S.nodT, h: S.handActive });
   }
+
+  // the stage widens as more puppets come on: camera, side curtains and spotlights follow
+  stageHalf = damp(stageHalf, stageHalfT, 2.5, dt);
+  placeCamera();
+  for (const s of sideDrapes) s.mesh.position.x = s.side * (stageHalf + 0.25);
+  if (Math.abs(stageHalf - lightHalf) > 0.01) {
+    lightHalf = stageHalf;
+    key.angle = Math.min(1.05, Math.atan((stageHalf + 0.14) / 1.07));
+    rim.angle = Math.min(1.05, Math.atan((stageHalf + 0.1) / 0.8));
+    pool.angle = Math.min(1.0, THREE.MathUtils.degToRad(22) * stageHalf / 0.31);
+  }
+
+  for (const a of actors.values()) a.update(dt, t);
   renderer.render(scene, camera);
 });
 </script>
