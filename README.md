@@ -39,3 +39,10 @@ Press **Puppets** to pick one of eight: Teal Classic, Candy Stripe, Oatmeal, Pro
 **Start a show** does the same but keeps you on stage as a performer. Up to six puppets fit on the stage; the stage widens as each one comes on. Anyone else can join as a watcher with **Just watch**.
 
 There are no accounts and no server of our own. Screens find each other through two free public relays (HiveMQ and EMQX) at the same time, so if one is down the other carries the show. Only puppet moves are sent, never camera pictures. Anyone who knows or guesses a show's code could watch or join it, so start a new show for each get-together.
+
+## Install it on a phone
+
+The site is an installable web app (manifest, icons and a service worker), so it opens full screen like an app and works offline after the first visit.
+
+- **iPhone / iPad (Safari):** Share button, then **Add to Home Screen**.
+- **Android (Chrome):** menu (⋮), then **Install app** (or **Add to Home screen**).

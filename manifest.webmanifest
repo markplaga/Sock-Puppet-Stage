@@ -1,6 +1,8 @@
 {
+  "id": "./",
   "name": "Sock Puppet Stage",
   "short_name": "Sock Puppets",
+  "description": "A knitted sock puppet on a little stage that talks when you do.",
   "start_url": "./",
   "scope": "./",
   "display": "fullscreen",
@@ -8,7 +10,23 @@
   "background_color": "#0b0506",
   "theme_color": "#0b0506",
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
   ]
 }
