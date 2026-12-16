@@ -10,13 +10,15 @@ Built with three.js and MediaPipe Hand Landmarker (both loaded from jsDelivr). W
 ## Files
 
 - `index.html`: the page: stage, controls, picker and Play together.
-- `puppets.js`: the eight puppet looks (knit patterns, eyes, ears, hair, noses) and the code that draws each one.
+- `puppets.js`: the nine puppet looks (knit patterns, eyes, ears, hair, noses) and the code that draws each one.
 - `room.js`: shows with a 4-letter code, passed between screens over two free public MQTT relays.
 - `vendor/qrcode.mjs`: QR code maker (qrcode-generator 1.4.4, MIT licence).
 - `puppet.json`: the puppet as glTF with its buffer embedded (made from Blender).
+- `monkey.json`: the sock monkey's stuffed muzzle, red heel lips and ears, skinned to the same rig (made from Blender).
 - `knit_normal.png`, `knit_ao.png`, `felt_normal.png`: fabric textures.
 - `tools/build_sock_puppet.py`: builds the puppet in Blender by script (`pip install bpy`).
 - `tools/export_web.py`: turns `sock_puppet.blend` into `puppet.json` and the textures. Expects the .blend one folder up.
+- `tools/build_sock_monkey.py`: builds the sock monkey parts in Blender on top of the plain puppet, writes `monkey.json` and renders a still.
 
 ## Full screen and TV
 
@@ -28,7 +30,7 @@ On a computer plugged into a TV, Full screen fills the whole TV.
 
 ## Puppets
 
-Press **Puppets** to pick one of eight: Teal Classic, Candy Stripe, Oatmeal, Professor Argyle, Rainbow, Midnight, Mustard and Lilac Dots. Your pick is remembered on that device.
+Press **Puppets** to pick one of nine: Teal Classic, Candy Stripe, Oatmeal, Professor Argyle, Rainbow, Midnight, Mustard, Lilac Dots and Sock Monkey. Your pick is remembered on that device.
 
 ## Play together
 

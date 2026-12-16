@@ -378,10 +378,10 @@ let kit = null, myActor = null, room = null, castReady = false;
 
 // The page host serves the model as glTF JSON with its binary buffer embedded as base64.
 // Rebuild a GLB in memory so nothing needs a data: URL fetch.
-async function loadPuppet(url) {
+async function loadPuppet(url, quiet = false) {
   const res = await fetch(url);
   if (!res.ok) throw new Error('HTTP ' + res.status);
-  const total = +res.headers.get('content-length') || 0;
+  const total = quiet ? 0 : +res.headers.get('content-length') || 0;
   let text;
   if (total && res.body && res.body.getReader) {
     const reader = res.body.getReader(), parts = []; let got = 0;
@@ -412,8 +412,10 @@ async function loadPuppet(url) {
   return new GLTFLoader().parseAsync(out.buffer, './');
 }
 
-loadPuppet('./puppet.json').then((gltf) => {
-  kit = createPuppetKit({ base: gltf.scene, renderer, tex: { knitAO, knitNormal, feltNormal, fuzzTex } });
+// the sock monkey's muzzle and ears come in their own small file; without it the monkey is a plain sock
+const monkeyLoad = loadPuppet('./monkey.json', true).catch((err) => { console.warn('sock monkey parts', err); return null; });
+Promise.all([loadPuppet('./puppet.json'), monkeyLoad]).then(([gltf, monkey]) => {
+  kit = createPuppetKit({ base: gltf.scene, renderer, tex: { knitAO, knitNormal, feltNormal, fuzzTex }, extras: { monkey: monkey && monkey.scene } });
   try { renderThumbs(); } catch (e) { console.warn('thumbnails', e); }
   syncCast();
   castReady = true;

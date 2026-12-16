@@ -1,7 +1,8 @@
 // Sock puppet wardrobe: the catalog of puppets, their materials and add-ons, and the Actor that
 // performs one puppet on the stage. Every puppet shares the one knitted sock model from Blender
 // (puppet.json); each look changes the knit pattern and colors, the eyes, the head shape and extras
-// such as felt ears, yarn hair or a pom-pom nose.
+// such as felt ears, yarn hair or a pom-pom nose. Some looks add knitted parts modeled in Blender
+// (the sock monkey's muzzle and ears, monkey.json), skinned to the same rig.
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 
@@ -48,6 +49,16 @@ export const PUPPETS = [
     colors: [C('#9b86c4'), C('#f6f0fa'), C('#6c5a96')], pat: [P.DOTS, 10, 2.2, 0],
     eyes: { kind: 'googly' }, ears: { kind: 'round', color: C('#6c5a96'), inner: C('#f6f0fa') },
     shape: [1.0, 1.0, 1.02] },
+  { id: 'monkey', name: 'Sock Monkey', blurb: 'Red heel lips and a stuffed muzzle',
+    colors: [L(0.048, 0.028, 0.016), L(0.020, 0.012, 0.008), L(0.16, 0.12, 0.085)], pat: [P.HEATHER, 0.16, 0.10, 0],
+    eyes: { kind: 'buttons', a: L(0.008, 0.008, 0.01), b: L(0.008, 0.008, 0.01), threadA: L(0.7, 0.64, 0.52), threadB: L(0.7, 0.64, 0.52) },
+    // muzzle and ears modeled in Blender (tools/build_sock_monkey.py -> monkey.json), knit in these yarns
+    extras: 'monkey', sheen: L(0.20, 0.13, 0.08),
+    yarns: {
+      MonkeyMuzzle: { colors: [L(0.74, 0.68, 0.56), L(0.60, 0.54, 0.43), L(0.86, 0.83, 0.76)], pat: [P.HEATHER, 0.18, 0.10, 0], sheen: L(0.8, 0.76, 0.7) },
+      MonkeyLip: { colors: [L(0.36, 0.012, 0.016), L(0.22, 0.007, 0.010), L(0.36, 0.012, 0.016)], pat: [P.HEATHER, 0.15, 0, 0], sheen: L(0.6, 0.25, 0.22) },
+    },
+    shape: [1.0, 1.0, 1.0] },
 ];
 export const puppetById = (id) => PUPPETS.find((p) => p.id === id) || PUPPETS[0];
 
@@ -118,8 +129,20 @@ vec3 knitColor(vec2 uv) {
 `;
 
 // ------------------------------------------------------------------ the kit: materials and builders, made once the model loads
-export function createPuppetKit({ base, renderer, tex }) {
+export function createPuppetKit({ base, renderer, tex, extras = {} }) {
   const { knitAO, knitNormal, feltNormal, fuzzTex } = tex;
+  // knitted parts from extra Blender files, skinned to the same rig: kept as geometry + skin, bound per actor
+  const extraParts = {};
+  for (const [key, scn] of Object.entries(extras)) {
+    if (!scn) continue;
+    const list = [];
+    scn.updateMatrixWorld(true);
+    scn.traverse((o) => {
+      if (o.isSkinnedMesh) list.push({ geometry: o.geometry, mat: o.material.name, joints: o.skeleton.bones.map((b) => b.name),
+        inv: o.skeleton.boneInverses, bindMatrix: o.bindMatrix.clone() });
+    });
+    extraParts[key] = list;
+  }
   const FUZZ_LAYERS = 4, FUZZ_STEP = 0.00032;
 
   function knitPatch(shader, u) {
@@ -140,7 +163,7 @@ export function createPuppetKit({ base, renderer, tex }) {
   }
   function knitMaterial(v) {
     const m = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff, roughness: 0.9, sheen: 0.8, sheenRoughness: 0.55, sheenColor: L(0.75, 0.85, 0.9),
+      color: 0xffffff, roughness: 0.9, sheen: 0.8, sheenRoughness: 0.55, sheenColor: v.sheen || L(0.75, 0.85, 0.9),
       specularIntensity: 0.25, normalMap: knitNormal, normalScale: new THREE.Vector2(0.85, -0.85),
     });
     const u = knitUniforms(v);
@@ -328,6 +351,10 @@ export function createPuppetKit({ base, renderer, tex }) {
       knit: knitMaterial(v),
       fuzz: Array.from({ length: FUZZ_LAYERS }, (_, i) => fuzzMaterial(v, i)),
     };
+    for (const [name, y] of Object.entries(v.yarns || {})) {
+      k[name] = knitMaterial(y);
+      k[name + '_fuzz'] = Array.from({ length: FUZZ_LAYERS }, (_, i) => fuzzMaterial(y, i));
+    }
     if (v.eyes.kind === 'buttons') {
       k.ButtonBlack = plastic(v.eyes.a, 0.22, 0.8);
       k.ButtonCream = plastic(v.eyes.b, 0.3, 0.5);
@@ -385,6 +412,26 @@ export function createPuppetKit({ base, renderer, tex }) {
           shell.bind(km.skeleton, km.bindMatrix);
           shell.frustumCulled = false; shell.castShadow = false; shell.receiveShadow = true;
           km.parent.add(shell);
+        }
+      }
+      // knitted parts from an extra Blender file: bind to this puppet's own bones, beside the sock
+      if (v.extras && extraParts[v.extras] && knitMeshes.length) {
+        const boneBy = {};
+        model.traverse((o) => { if (o.isBone) boneBy[o.name] = o; });
+        const host = knitMeshes[0].parent;
+        for (const part of extraParts[v.extras]) {
+          if (!part.joints.every((n) => boneBy[n])) continue;
+          const skel = new THREE.Skeleton(part.joints.map((n) => boneBy[n]), part.inv);
+          const yarn = part.mat === 'KnitWool' ? { m: k.knit, fuzz: k.fuzz } : { m: k[part.mat], fuzz: k[part.mat + '_fuzz'] };
+          if (!yarn.m) continue;
+          const mk = (mat, shell) => {
+            const sm = new THREE.SkinnedMesh(part.geometry, mat);
+            sm.bind(skel, part.bindMatrix);
+            sm.frustumCulled = false; sm.castShadow = !shell; sm.receiveShadow = true;
+            host.add(sm);
+          };
+          mk(yarn.m, false);
+          for (const f of yarn.fuzz || []) mk(f, true);
         }
       }
       // extras ride on the upper jaw; place them using the rest pose
