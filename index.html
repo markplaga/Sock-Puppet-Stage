@@ -224,15 +224,19 @@ const camera = new THREE.PerspectiveCamera(22, 1, 0.02, 20);
 const camTarget = new THREE.Vector3(0, 0.035, 0);
 // how much stage must be in view, across, from the center (grows as more puppets come on)
 let stageHalf = 0.31, stageHalfT = 0.31;
+// the camera sits up high and looks down on the playboard, like a seat in the balcony,
+// so the eyes, buttons and ears on top of each head face the audience
+let camTilt = THREE.MathUtils.degToRad(Math.min(70, Math.max(0, Number(new URLSearchParams(location.search).get('tilt')) || 38)));
 function placeCamera() {
-  // keep the whole cast across and 0.34 m top to bottom in view
+  // keep the whole cast across and 0.38 m top to bottom in view
   const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-  const halfW = stageHalf, halfH = 0.17;
+  const halfW = stageHalf, halfH = 0.19;
   const d = Math.max(halfH / t, halfW / (t * camera.aspect));
   // on tall screens, lift the view so the puppet sits above the control bar
   const lift = (camera.aspect < 0.9 && !document.body.classList.contains('show')) ? 0.06 : 0.0;
-  camera.position.set(0.0, camTarget.y + 0.05 - lift, d);
-  camera.lookAt(camTarget.x, camTarget.y - lift, 0);
+  const ty = camTarget.y - 0.01 - lift;       // from above, a head turned to the front reaches down over the board
+  camera.position.set(0.0, ty + d * Math.sin(camTilt), d * Math.cos(camTilt));
+  camera.lookAt(camTarget.x, ty, 0);
   camera.far = d + 3;
   camera.updateProjectionMatrix();
 }
@@ -323,15 +327,25 @@ const velvetDeep = velvet(lin(0.10, 0.008, 0.011), lin(0.6, 0.15, 0.12));
 const backdrop = drape(2.4, 1.6, 15, 0.05, velvetRed);
 backdrop.position.set(0, 0.25, -0.44); scene.add(backdrop);
 
-const valance = drape(2.6, 0.9, 22, 0.025, velvetDeep, 260, 10);   // hangs below the playboard, hides the arm
-valance.position.set(0, -0.56, 0.155); scene.add(valance);
+// hangs below the playboard and hides the arm; its top edge tucks up inside the board,
+// so the camera, looking down from above, can't see under the board to the arms
+const valance = drape(2.6, 0.94, 22, 0.025, velvetDeep, 260, 10);
+valance.position.set(0, -0.545, 0.113); scene.add(valance);
 
 const topValance = drape(2.6, 0.3, 26, 0.03, velvetDeep, 260, 8);
 topValance.position.set(0, 0.32, 0.10); scene.add(topValance);
+// the top valance rides along the top edge of the picture, so it frames the show
+// without hanging down in front of the puppets' heads now that the camera looks down
+function placeTopValance() {
+  const halfFov = THREE.MathUtils.degToRad(camera.fov / 2);
+  const down = camTilt - halfFov * 0.84;      // 8% of the picture down from its top edge
+  const bottom = camera.position.y - (camera.position.z - topValance.position.z) * Math.tan(down);
+  topValance.position.y = bottom + 0.15;
+}
 const sideDrapes = [];
 for (const s of [-1, 1]) {
   const side = drape(0.5, 1.6, 5, 0.06, velvetDeep, 60, 20);
-  side.position.set(s * 0.56, 0.2, 0.08); scene.add(side);
+  side.position.set(s * 0.56, 0.2, 0.0); scene.add(side);     // behind the board, so its foot stays hidden from above
   sideDrapes.push({ mesh: side, side: s });
 }
 
@@ -467,7 +481,7 @@ function renderThumbs() {
   const cv = renderer.domElement;
   if (cv.width < W * pr || cv.height < H * pr) return;
   const savedPos = camera.position.clone(), savedAspect = camera.aspect;
-  camera.aspect = W / H; camera.position.set(0.05, 0.08, 0.66); camera.lookAt(0.055, 0.05, 0); camera.updateProjectionMatrix();
+  camera.aspect = W / H; camera.position.set(0.05, 0.025 + 0.66 * Math.sin(camTilt), 0.66 * Math.cos(camTilt)); camera.lookAt(0.055, 0.025, 0); camera.updateProjectionMatrix();
   renderer.setScissorTest(true); renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
   const a = new kit.Actor(PUPPETS[0].id);
   scene.add(a.hand);
@@ -899,6 +913,7 @@ renderer.setAnimationLoop(() => {
   // the stage widens as more puppets come on: camera, side curtains and spotlights follow
   stageHalf = damp(stageHalf, stageHalfT, 2.5, dt);
   placeCamera();
+  placeTopValance();
   for (const s of sideDrapes) s.mesh.position.x = s.side * (stageHalf + 0.25);
   if (Math.abs(stageHalf - lightHalf) > 0.01) {
     lightHalf = stageHalf;

@@ -28,6 +28,10 @@ On iPhone, Safari can't make a page full screen, so add the site to your home sc
 
 On a computer plugged into a TV, Full screen fills the whole TV.
 
+## Camera angle
+
+The audience looks down on the stage from above, at 38 degrees, so the eyes, buttons and ears on top of each puppet's head face you. To try another angle, add `?tilt=` and a number of degrees to the address, for example `markplaga.github.io/Sock-Puppet-Stage/?tilt=25` (0 looks straight on, 70 is the most).
+
 ## Puppets
 
 Press **Puppets** to pick one of nine: Teal Classic, Candy Stripe, Oatmeal, Professor Argyle, Rainbow, Midnight, Mustard, Lilac Dots and Sock Monkey. Your pick is remembered on that device.
