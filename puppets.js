@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { MORE_PUPPETS, MORE_PATTERNS_GLSL, fabricOf, makeFabricTextures, makeDresser } from './wardrobe.js';
 
 const C = (hex) => new THREE.Color(hex);                         // sRGB hex, stored linear
 const L = (r, g, b) => new THREE.Color().setRGB(r, g, b);        // linear values, as in the Blender scene
@@ -77,23 +78,31 @@ export const PUPPETS = [
     cap: { color: C('#f4f1ea'), band: C('#1b315e') },
     shape: [1.0, 1.0, 1.0] },
 ];
+// thirty more looks, with their own fabrics and add-ons, live in wardrobe.js
+for (const p of MORE_PUPPETS) if (!PUPPETS.some((q) => q.id === p.id)) PUPPETS.push(p);
 export const puppetById = (id) => PUPPETS.find((p) => p.id === id) || PUPPETS[0];
 
 // ------------------------------------------------------------------ knit shader
 // Stitch coordinates: the sock's U runs around it (10 units = 80 stitches), V along it (8 stitch rows per unit).
-const KNIT_FRAG_HEAD = /* glsl */`
+const KNIT_FRAG_HEAD = (/* glsl */`
 varying vec2 vKUv;
 uniform sampler2D uKnitAO;
-uniform vec3 uC0, uC1, uC2;
-uniform vec4 uPat;
+uniform vec3 uC0, uC1, uC2, uC3;
+uniform vec4 uPat, uPat2;
+uniform vec4 uSurf;          // x: knit relief, y: accent glow, z: sparkle, w: whole-cloth glow
+float kAcc = 0.0, kRough = -1.0, kMetal = -1.0;   // set by a pattern: accent (glows), shine overrides
+vec3 kNrm = vec3(0.0);       // per-stitch normal tilt (sequins)
+vec2 kF;                     // stitch coordinates, not rounded
 float kHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 kHue(float h) {
   vec3 c = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
   c = 0.16 + 0.70 * c;
   return pow(c, vec3(2.2));
 }
+WARDROBE_PATTERNS
 vec3 knitPattern(vec2 st) {
   float id = uPat.x, col = st.x, row = st.y;
+  if (id > 7.5) return morePattern(st);          // wardrobe.js patterns, 8 and up
   if (id < 0.5) {                                   // bands: the original teal sock
     vec3 c = uC0;
     if (row >= 10.0 && row < 25.0) c = (row >= 16.0 && row < 19.0) ? uC2 : uC1;
@@ -104,7 +113,7 @@ vec3 knitPattern(vec2 st) {
   if (id < 1.5) {                                   // stripes: every a rows, b rows of the second color, accent row
     float m = mod(row, uPat.y);
     vec3 c = m < uPat.z ? uC1 : uC0;
-    if (uPat.w > 0.5 && abs(m - uPat.z) < 0.5) c = uC2;
+    if (uPat.w > 0.5 && abs(m - uPat.z) < 0.5) { c = uC2; kAcc = 1.0; }
     return c;
   }
   if (id < 2.5) {                                   // heather: flecks of two other yarns
@@ -149,13 +158,12 @@ vec3 knitPattern(vec2 st) {
 vec3 knitColor(vec2 uv) {
   float vb = 1.0 - uv.y;                            // glTF stores V flipped
   vec3 kao = texture2D(uKnitAO, uv).rgb;            // r = cavity, g = per-stitch random, b = ply
-  vec3 c = knitPattern(floor(vec2(uv.x * 8.0, vb * 8.0)));
-  c *= 0.86 + 0.26 * kao.g;
-  c *= 0.82 + 0.34 * kao.b;
-  c *= kao.r;
+  kF = vec2(uv.x * 8.0, vb * 8.0);
+  vec3 c = knitPattern(floor(kF));
+  c *= mix(1.0, (0.86 + 0.26 * kao.g) * (0.82 + 0.34 * kao.b) * kao.r, uSurf.x);
   return c;
 }
-`;
+`).replace('WARDROBE_PATTERNS', MORE_PATTERNS_GLSL);
 
 // ------------------------------------------------------------------ the kit: materials and builders, made once the model loads
 export function createPuppetKit({ base, renderer, tex, extras = {} }) {
@@ -172,7 +180,6 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
     });
     extraParts[key] = list;
   }
-  const FUZZ_LAYERS = 4, FUZZ_STEP = 0.00032;
   // points on top of the head (model space, at rest) with the sock's own skin weights there: where a mop of yarn
   // hair is sewn on, so each loop moves with the knit under it when the mouth opens
   const headPoints = [];
@@ -185,6 +192,8 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
         si: [0, 1, 2, 3].map((k) => si.getComponent(i, k)), sw: [0, 1, 2, 3].map((k) => sw.getComponent(i, k)) });
     }
   });
+  // fabrics (wardrobe.js): how the cloth reflects light and how long its fuzz is; plain knit by default
+  const fabricTex = Object.assign({ fuzz: fuzzTex }, makeFabricTextures());
 
   function knitPatch(shader, u) {
     Object.assign(shader.uniforms, u);
@@ -193,19 +202,29 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
       .replace('#include <uv_vertex>', '#include <uv_vertex>\nvKUv = uv;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\n' + KNIT_FRAG_HEAD)
-      .replace('#include <map_fragment>', 'diffuseColor.rgb = knitColor(vKUv);');
+      .replace('#include <map_fragment>', 'diffuseColor.rgb = knitColor(vKUv);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nif (kRough >= 0.0) roughnessFactor = kRough;')
+      .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nif (kMetal >= 0.0) metalnessFactor = kMetal;')
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\nnormal = normalize(normal + kNrm);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += kAcc * uC2 * uSurf.y + diffuseColor.rgb * uSurf.w;');
   }
   function knitUniforms(v) {
+    const fab = fabricOf(v);
     return {
       uKnitAO: { value: knitAO },
-      uC0: { value: v.colors[0] }, uC1: { value: v.colors[1] }, uC2: { value: v.colors[2] },
-      uPat: { value: new THREE.Vector4(...v.pat) },
+      uC0: { value: v.colors[0] }, uC1: { value: v.colors[1] }, uC2: { value: v.colors[2] }, uC3: { value: v.colors[3] || v.colors[0] },
+      uPat: { value: new THREE.Vector4(...v.pat) }, uPat2: { value: new THREE.Vector4(...(v.pat2 || [0, 0, 0, 0])) },
+      uSurf: { value: new THREE.Vector4(fab.knit, fab.glow, fab.sparkle, fab.selfGlow) },
     };
   }
   function knitMaterial(v) {
+    const fab = fabricOf(v);
+    const nmap = fab.normal === 'knit' ? knitNormal : fab.normal === 'felt' ? feltNormal : null;
     const m = new THREE.MeshPhysicalMaterial({
-      color: 0xffffff, roughness: 0.9, sheen: 0.8, sheenRoughness: 0.55, sheenColor: v.sheen || L(0.75, 0.85, 0.9),
-      specularIntensity: 0.25, normalMap: knitNormal, normalScale: new THREE.Vector2(0.85, -0.85),
+      color: 0xffffff, roughness: fab.rough, metalness: fab.metal, sheen: fab.sheen, sheenRoughness: fab.sheenRough, sheenColor: v.sheen || fab.sheenColor || L(0.75, 0.85, 0.9),
+      specularIntensity: fab.spec, clearcoat: fab.clearcoat, clearcoatRoughness: fab.clearcoatRough,
+      normalMap: nmap, normalScale: new THREE.Vector2(fab.normalScale, -fab.normalScale),
+      transparent: fab.opacity < 1, opacity: fab.opacity,
     });
     const u = knitUniforms(v);
     m.onBeforeCompile = (s) => knitPatch(s, u);
@@ -213,20 +232,22 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
     return m;
   }
   function fuzzMaterial(v, i) {
-    const f = (i + 1) / FUZZ_LAYERS;
-    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1.0 });
-    const u = Object.assign(knitUniforms(v), { uFuzz: { value: fuzzTex }, uShell: { value: FUZZ_STEP * (i + 1) }, uCut: { value: 0.25 + 0.6 * f } });
+    const fz = fabricOf(v).fuzz;
+    const f = (i + 1) / fz.layers;
+    const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1.0, transparent: fabricOf(v).opacity < 1, opacity: fabricOf(v).opacity });
+    const u = Object.assign(knitUniforms(v), { uFuzz: { value: fabricTex[fz.tex] || fuzzTex }, uShell: { value: fz.step * (i + 1) }, uCut: { value: fz.cut[0] + (fz.cut[1] - fz.cut[0]) * f },
+      uFzScale: { value: new THREE.Vector2(fz.scale[0], fz.scale[1]) }, uDroop: { value: fz.droop * f * f }, uTip: { value: 1.05 + fz.tip * f } });
     m.onBeforeCompile = (s) => {
       knitPatch(s, u);
       s.vertexShader = s.vertexShader
-        .replace('#include <common>', '#include <common>\nuniform float uShell;')
-        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed += normalize(objectNormal) * uShell;');
+        .replace('#include <common>', '#include <common>\nuniform float uShell, uDroop;')
+        .replace('#include <skinning_vertex>', '#include <skinning_vertex>\ntransformed += normalize(objectNormal) * uShell;\ntransformed.y -= uDroop;');
       s.fragmentShader = s.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform sampler2D uFuzz;\nuniform float uCut;')
+        .replace('#include <common>', '#include <common>\nuniform sampler2D uFuzz;\nuniform float uCut, uTip;\nuniform vec2 uFzScale;')
         .replace('diffuseColor.rgb = knitColor(vKUv);',
-          'float fz = texture2D(uFuzz, vKUv * vec2(1.0, 1.4)).r;\nif (fz < uCut) discard;\ndiffuseColor.rgb = knitColor(vKUv) * (1.05 + 0.25 * fz);');
+          'float fz = texture2D(uFuzz, vKUv * uFzScale).r;\nif (fz < uCut) discard;\ndiffuseColor.rgb = knitColor(vKUv) * (uTip + 0.25 * fz);');
     };
-    m.customProgramCacheKey = () => 'fuzz2_' + i;
+    m.customProgramCacheKey = () => 'fuzz3_' + i;
     return m;
   }
 
@@ -472,6 +493,9 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
     g.scale.setScalar(1.0);
     return tip;
   }
+  // the wardrobe's tailor: builds each look's add-ons once, then dresses every actor wearing it
+  const baseKnit = (() => { let m = null; base.traverse((o) => { if (!m && o.isSkinnedMesh && o.material.name === 'KnitWool') m = o; }); return m; })();
+  const dresser = makeDresser({ THREE, knitMesh: baseKnit, felt, plastic, yarn, knitMaterial, fuzzMaterial, googlyEye, feltEye, ear, pomPom, shared, EYE, EAR, CROWN, NOSE });
 
   // ---------------- per-look materials, made once and shared by every actor wearing that look
   const looks = new Map();
@@ -479,11 +503,11 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
     if (looks.has(v.id)) return looks.get(v.id);
     const k = {
       knit: knitMaterial(v),
-      fuzz: Array.from({ length: FUZZ_LAYERS }, (_, i) => fuzzMaterial(v, i)),
+      fuzz: Array.from({ length: fabricOf(v).fuzz.layers }, (_, i) => fuzzMaterial(v, i)),
     };
     for (const [name, y] of Object.entries(v.yarns || {})) {
       k[name] = knitMaterial(y);
-      k[name + '_fuzz'] = Array.from({ length: FUZZ_LAYERS }, (_, i) => fuzzMaterial(y, i));
+      k[name + '_fuzz'] = Array.from({ length: fabricOf(y).fuzz.layers }, (_, i) => fuzzMaterial(y, i));
     }
     if (v.hair && v.hair.style === 'mop') {
       let seed = 7; for (const ch of v.id) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483647;
@@ -544,7 +568,7 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
         }
       });
       for (const km of knitMeshes) {
-        for (let i = 0; i < FUZZ_LAYERS; i++) {
+        for (let i = 0; i < k.fuzz.length; i++) {
           const shell = new THREE.SkinnedMesh(km.geometry, k.fuzz[i]);
           shell.bind(km.skeleton, km.bindMatrix);
           shell.frustumCulled = false; shell.castShadow = false; shell.receiveShadow = true;
@@ -592,6 +616,12 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
       if (v.cap && knitMeshes.length) sewOn(sailorCap(v.cap), surfaceMatrix(CAP.p, CAP.n), knitMeshes[0], knitMeshes[0].parent);
       if (v.nose && v.nose.kind === 'triangle') attach(jawUp, upInv, triangleNose(v.nose), surfaceMatrix(TRI_NOSE.p, TRI_NOSE.n, -0.0004));
       else if (v.nose) attach(jawUp, upInv, pomPom(v.nose), surfaceMatrix(NOSE.p, NOSE.n, -0.002));
+      // the wardrobe's add-ons: hats, glasses, hair, teeth, collars, capes and their own eyes
+      if (v.dress && knitMeshes.length) {
+        const bones = {};
+        model.traverse((o) => { if (o.isBone) bones[o.name] = o; });
+        this.googlies.push(...dresser.dress(v, { bones, knitMesh: knitMeshes[0], attach }));
+      }
 
       model.scale.set(v.shape[0], v.shape[1], v.shape[2]);
       this.model = model; this.jawUp = jawUp; this.jawLo = jawLo;

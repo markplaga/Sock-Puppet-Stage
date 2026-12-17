@@ -10,7 +10,8 @@ Built with three.js and MediaPipe Hand Landmarker (both loaded from jsDelivr). W
 ## Files
 
 - `index.html`: the page: stage, controls, picker and Play together.
-- `puppets.js`: the eleven puppet looks (knit patterns, eyes, ears, hair, noses, caps) and the code that draws each one.
+- `puppets.js`: the first eleven puppet looks (knit patterns, eyes, ears, hair, noses, caps) and the code that draws each one.
+- `wardrobe.js`: the newer looks (Argyle Grandpa, Knit Dragon, Wool Sheep and more): fabrics such as felt, velvet, fur and denim, plus each look's hats, hair, glasses and other sewn-on parts. They go live ten at a time (`LIVE` at the bottom of the file).
 - `room.js`: shows with a 4-letter code, passed between screens over two free public MQTT relays.
 - `vendor/qrcode.mjs`: QR code maker (qrcode-generator 1.4.4, MIT licence).
 - `puppet.json`: the puppet as glTF with its buffer embedded (made from Blender).
