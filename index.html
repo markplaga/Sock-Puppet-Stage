@@ -67,7 +67,20 @@
   #joinrow { position: sticky; bottom: -18px; margin: 0 -16px -18px; padding: 12px 16px 16px; background: rgba(24, 13, 12, 0.97); border-top: 1px solid var(--line); }
   .x { position: absolute; top: 10px; right: 10px; width: 38px; height: 38px; padding: 0; border-radius: 50%; font-size: 17px; }
   .dim { color: var(--dim); font-size: 13px; }
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 12px; scroll-margin-top: 60px; }
+  .card.hidden { display: none; }
+  .chips { position: sticky; top: -16px; z-index: 2; display: flex; gap: 6px; overflow-x: auto; margin: 0 -16px 10px; padding: 8px 16px; background: rgba(24, 13, 12, 0.97); scrollbar-width: none; }
+  .chips::-webkit-scrollbar { display: none; }
+  .chips button { flex: none; padding: 7px 13px; border-radius: 999px; font-size: 14px; white-space: nowrap; }
+  .chips button.on { background: rgba(232, 178, 92, 0.9); color: #1a0d08; border-color: transparent; }
+  @media (max-width: 560px) {
+    .cards { grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .card { padding: 4px 4px 6px; border-radius: 11px; }
+    .card img, .card .swatch { border-radius: 7px; }
+    .card b { font-size: 12px; line-height: 1.2; padding: 1px 2px 0; }
+    .card span { display: none; }
+    .card em.tag { top: 7px; left: 7px; font-size: 10px; padding: 1px 5px; }
+  }
   .card { display: grid; gap: 3px; padding: 6px 6px 9px; text-align: left; border-radius: 14px; }
   .card img, .card .swatch { width: 100%; aspect-ratio: 4 / 3; border-radius: 9px; display: block; object-fit: cover; background: #120808; }
   .card b { font-size: 14px; font-weight: 600; padding: 2px 3px 0; }
@@ -133,6 +146,7 @@
       <button data-for="R" id="forR"></button>
       <button id="swaphands" title="Trade the two puppets between your hands">Swap hands</button>
     </div>
+    <div id="groups" class="chips" role="group" aria-label="Show puppets by kind"></div>
     <div id="cards" class="cards" role="listbox" aria-label="Puppets"></div>
     <label class="field">Your name <input id="myname" type="text" maxlength="20" placeholder="optional" autocomplete="nickname"></label>
     <div id="joinrow" class="row hidden">
@@ -504,31 +518,47 @@ function syncCast() {
   updateRoster();
 }
 
-// picture of each puppet for the picker, drawn once with the stage's own lights
+// picture of each puppet for the picker, drawn with the stage's own lights. With 40 or so looks this
+// is done a few at a time between frames, so the stage opens at once and the cards fill in.
 const thumbs = {};
+let thumbQueue = [], thumbActor = null;
 function renderThumbs() {
+  thumbQueue = PUPPETS.map((p) => p.id);
+  buildCards();
+  thumbStep();
+}
+function thumbStep() {
+  if (!thumbQueue.length) return;
   const W = 240, H = 180, pr = renderer.getPixelRatio();
   const cv = renderer.domElement;
-  if (cv.width < W * pr || cv.height < H * pr) return;
-  const savedPos = camera.position.clone(), savedAspect = camera.aspect;
+  if (cv.width < W * pr || cv.height < H * pr) { thumbQueue = []; return; }
+  const t0 = performance.now();
   camera.aspect = W / H; camera.position.set(0.05, 0.025 + 0.66 * Math.sin(camTilt), 0.66 * Math.cos(camTilt)); camera.lookAt(0.055, 0.025, 0); camera.updateProjectionMatrix();
   renderer.setScissorTest(true); renderer.setViewport(0, 0, W, H); renderer.setScissor(0, 0, W, H);
-  const a = new kit.Actor(PUPPETS[0].id);
+  const onStage = [...actors.values()].filter((x) => x.hand.visible);
+  onStage.forEach((x) => { x.hand.visible = false; });
+  if (!thumbActor) thumbActor = new kit.Actor(thumbQueue[0]);
+  const a = thumbActor;
   scene.add(a.hand);
-  for (const p of PUPPETS) {
-    a.setVariant(p.id);
-    Object.assign(a.S, { facing: 0.45, facingT: 0.45, mouth: 0.3, mouthT: 0.3, enter: 1, slot: 0, slotT: 0, nod: 0.05, nodT: 0.05 });
-    a.update(0, 1.2);
-    renderer.render(scene, camera);
-    const c = document.createElement('canvas'); c.width = W * pr; c.height = H * pr;
-    c.getContext('2d').drawImage(cv, 0, cv.height - H * pr, W * pr, H * pr, 0, 0, W * pr, H * pr);
-    thumbs[p.id] = c.toDataURL('image/jpeg', 0.86);
-  }
+  do {
+    const id = thumbQueue.shift();
+    try {
+      a.setVariant(id);
+      Object.assign(a.S, { facing: 0.45, facingT: 0.45, mouth: 0.3, mouthT: 0.3, enter: 1, slot: 0, slotT: 0, nod: 0.05, nodT: 0.05 });
+      a.update(0, 1.2);
+      renderer.render(scene, camera);
+      const c = document.createElement('canvas'); c.width = W * pr; c.height = H * pr;
+      c.getContext('2d').drawImage(cv, 0, cv.height - H * pr, W * pr, H * pr, 0, 0, W * pr, H * pr);
+      thumbs[id] = c.toDataURL('image/jpeg', 0.86);
+      setCardPic(id);
+    } catch (e) { console.warn('thumbnail', id, e); }
+  } while (thumbQueue.length && performance.now() - t0 < 40);
   scene.remove(a.hand);
+  onStage.forEach((x) => { x.hand.visible = true; });
   renderer.setScissorTest(false);
-  camera.aspect = savedAspect; camera.position.copy(savedPos);
   resize();
-  buildCards();
+  if (thumbQueue.length) setTimeout(thumbStep, 50);
+  else thumbActor = null;
 }
 
 // ------------------------------------------------------------------ controls state
@@ -773,8 +803,38 @@ function swatchStyle(p) {
   if (p.pat[0] === 5) return `background: radial-gradient(${b} 22%, transparent 24%) 0 0 / 22px 22px, ${a}`;
   return `background: linear-gradient(160deg, ${a}, ${b})`;
 }
+// the picker's groups; the first eleven looks are the Classics, and some of them show under a kind too
+const GROUPS = [['all', 'All'], ['classic', 'Classics'], ['people', 'People'], ['animals', 'Animals'], ['creatures', 'Creatures']];
+const KIND = { oatmeal: 'animals', midnight: 'animals', lilac: 'animals', monkey: 'animals', ann: 'people', andy: 'people' };
+const inGroup = (p, g) => g === 'all' || (g === 'classic' ? !p.group : (p.group || KIND[p.id]) === g);
+let pickGroup = 'all';
+function setCardPic(id) {
+  const card = cardsEl.querySelector(`.card[data-id="${id}"]`);
+  const old = card && card.querySelector('.swatch');
+  if (!old || !thumbs[id]) return;
+  const img = document.createElement('img'); img.src = thumbs[id]; img.alt = '';
+  old.replaceWith(img);
+}
+function buildGroups() {
+  const box = $('groups');
+  box.textContent = '';
+  for (const [g, label] of GROUPS) {
+    const n = PUPPETS.filter((p) => inGroup(p, g)).length;
+    if (!n) continue;
+    const b = document.createElement('button');
+    b.dataset.group = g; b.textContent = `${label} ${n}`;
+    b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => { pickGroup = g; showGroup(); cardsEl.scrollIntoView({ block: 'nearest' }); });
+    box.append(b);
+  }
+}
+function showGroup() {
+  cardsEl.querySelectorAll('.card').forEach((c) => c.classList.toggle('hidden', !inGroup(puppetById(c.dataset.id), pickGroup)));
+  $('groups').querySelectorAll('button').forEach((b) => { const on = b.dataset.group === pickGroup; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+}
 function buildCards() {
   cardsEl.textContent = '';
+  buildGroups();
   for (const p of PUPPETS) {
     const b = document.createElement('button');
     b.className = 'card';
@@ -790,6 +850,7 @@ function buildCards() {
     b.addEventListener('click', () => choosePuppet(p.id));
     cardsEl.append(b);
   }
+  showGroup();
   refreshPicker();
 }
 // the hand you're picking for: 'R' (or the only puppet) or 'L'
@@ -860,6 +921,8 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(
 function openPicker(joinCode = null) {
   pendingJoin = joinCode;
   if (!twoHands) pickFor = 'R';
+  const picked = puppetById(twoHands && pickFor === 'L' ? ME.puppet2 : ME.puppet);
+  if (!inGroup(picked, pickGroup)) { pickGroup = 'all'; showGroup(); }
   refreshPicker();
   $('joinrow').classList.toggle('hidden', !joinCode);
   openSheet(picker);

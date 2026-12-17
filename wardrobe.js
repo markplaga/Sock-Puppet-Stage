@@ -1052,12 +1052,12 @@ const ALL_LOOKS = [
       b.feltEyes({ iris: '#6c8fc4', scale: 0.82, lashes: '#5a4a52' });
       b.glasses({ r: 0.0128, half: true, color: '#d7b35a', lift: 0.006 });
       const lace = canvasTex(128, 128, (g, w, h) => {
-        g.clearRect(0, 0, w, h); g.strokeStyle = '#fffaf0'; g.lineWidth = 7;
+        g.fillStyle = '#efd9e1'; g.fillRect(0, 0, w, h); g.strokeStyle = '#fffaf2'; g.lineWidth = 7;
         for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { g.beginPath(); g.arc(i * 64, j * 64, 22, 0, 7); g.stroke(); g.beginPath(); g.arc(i * 64 + 32, j * 64 + 32, 12, 0, 7); g.stroke(); }
         g.lineWidth = 4; for (let i = -2; i < 6; i++) { g.beginPath(); g.moveTo(i * 32, 0); g.lineTo(i * 32 + 128, 128); g.stroke(); }
       }, [9, 9]);
       const cap = V(0.035, 0.112, 0);
-      b.shell((p) => 0.042 + 0.0035 * Math.sin(Math.atan2(p.z, p.x - cap.x) * 14) - p.distanceTo(cap), b.M.cloth('#fffaf0', { map: lace, alphaTest: 0.4, side: THREE.DoubleSide }), { offset: 0.0016 });
+      b.shell((p) => 0.042 + 0.0035 * Math.sin(Math.atan2(p.z, p.x - cap.x) * 14) - p.distanceTo(cap), b.M.cloth('#ffffff', { map: lace, side: THREE.DoubleSide, sheen: 0.3 }), { offset: 0.0016 });
       // a string of pearls
       const pearls = b.M.plastic('#f4efe6', 0.18, 1);
       b.neckRing(-0.002, 0.0405, 0.012, 34).forEach((q) => b.add(b.sphere(0.0033, q, 2), pearls, 'root'));
@@ -1067,10 +1067,10 @@ const ALL_LOOKS = [
       b.strands(list, b.M.yarn('#c9c6c2'), { r0: 0.0022, r1: 0.0016, curl: 0.8, gravity: 0.3 });
     } },
   { id: 'lion', name: 'Faux-Fur Lion', blurb: 'Golden fur and a shaggy mane', group: 'animals',
-    colors: [C('#d9a443'), C('#b9812d'), C('#ebc36c')], pat: [P.HEATHER, 0.3, 0.15, 0], fabric: 'shag',
+    colors: [C('#d9a443'), C('#b9812d'), C('#ebc36c')], pat: [P.HEATHER, 0.08, 0.05, 0], fabric: 'shag',
     eyes: { kind: 'custom' }, ears: { kind: 'round', color: C('#c48f37'), inner: C('#8a5a22') }, nose: { color: C('#4a2a17') }, shape: [1.0, 1.04, 1.06],
     dress(b) {
-      b.feltEyes({ iris: '#c98a1c', scale: 0.95 });
+      b.feltEyes({ iris: '#c98a1c', scale: 1.05, lift: 0.006 });
       const mane1 = b.M.yarn('#9b521c'), mane2 = b.M.yarn('#c26b22'), mane3 = b.M.yarn('#7a3d14');
       const list = [];
       for (let k = 0; k < 340; k++) {
@@ -1106,7 +1106,7 @@ const ALL_LOOKS = [
       for (let i = 0; i < NU; i++) for (let j = 0; j < NV; j++) { const a = i * (NV + 1) + j, c = (i + 1) * (NV + 1) + j; idx.push(a, c, a + 1, c, c + 1, a + 1); }
       g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
       b.add(g, capeM, 'root');
-      b.add(b.taper(b.neckRing(0.008, 0.041, 0), 0.0028, 0.0028, { closed: true, radial: 6, seg: 50 }), b.M.metal('#f2b705', 0.3), 'root');
+      b.add(b.taper(b.neckRing(-0.01, 0.0376, 0), 0.0028, 0.0028, { closed: true, radial: 6, seg: 50 }), b.M.metal('#f2b705', 0.3), 'root');
     } },
   { id: 'scarecrow', name: 'Burlap Scarecrow', blurb: 'Raffia hair and a patched hat', group: 'people',
     colors: [C('#b8935a'), C('#4f3b20'), C('#d3b57c')], pat: [P.BURLAP, 1.1, 0, 0], fabric: 'burlap',
@@ -1165,7 +1165,7 @@ const ALL_LOOKS = [
       });
     } },
   { id: 'robot', name: 'Velour Robot', blurb: 'Silver velour, bolts and an antenna', group: 'creatures',
-    colors: [C('#b9bec8'), C('#8c929d'), C('#d3d7de')], pat: [P.HEATHER, 0.08, 0.05, 0], fabric: 'velour',
+    colors: [C('#b9bec8'), C('#8c929d'), C('#d3d7de')], pat: [P.HEATHER, 0.03, 0.02, 0], fabric: 'velour',
     eyes: { kind: 'custom' }, shape: [1.04, 0.98, 1.06],
     dress(b) {
       const steel = b.M.metal('#9aa1ab', 0.32), dark = b.M.metal('#4a4f57', 0.4);
@@ -1209,7 +1209,7 @@ const ALL_LOOKS = [
       b.add(b.sphere(0.0034, at.clone().add(V(0.0022, 0, 0))), silk, 'root');
     } },
   { id: 'frog', name: 'Felt Frog Prince', blurb: 'Green felt and a golden crown', group: 'animals',
-    colors: [C('#4caf4f'), C('#3b8f3e'), C('#9fd36b')], pat: [P.HEATHER, 0.05, 0.03, 0], fabric: 'felt',
+    colors: [C('#4caf4f'), C('#3b8f3e'), C('#9fd36b')], pat: [P.HEATHER, 0, 0, 0], fabric: 'felt',
     eyes: { kind: 'custom' }, shape: [0.98, 0.96, 1.08],
     dress(b) {
       b.EYE.forEach((e) => {
@@ -1242,7 +1242,7 @@ const ALL_LOOKS = [
       for (const s of [-1, 1]) for (let k = 0; k < 3; k++) wh.push({ at: { p: V(0.136, 0.072 + (k - 1) * 0.004, s * 0.022), n: V(0.3, 0, s), bone: 'jaw_upper' }, dir: V(0.15, (k - 1) * 0.25, s), len: 0.045 });
       b.strands(wh, b.M.plastic('#2a2a2a', 0.4, 0.3), { r0: 0.00055, r1: 0.0003, gravity: 0.1, bone: 'jaw_upper' });
       const tail = [V(-0.094, -0.05, 0), V(-0.115, -0.06, 0.004), V(-0.14, -0.05, 0.01), V(-0.155, -0.02, 0.006), V(-0.15, 0.01, -0.004), V(-0.138, 0.025, -0.01)];
-      b.add(b.knitUV(b.taper(tail, 0.0085, 0.0055, { radial: 14, seg: 40 }), 16, 40), b.M.knit({ id: 'cat-tail', colors: [C('#c4524b'), C('#4f7fb8'), C('#e6b84a'), C('#6aa452')], pat: [P.PATCH, 5, 0, 0] }), 'root');
+      b.add(b.knitUV(b.taper(tail, 0.0085, 0.0055, { radial: 14, seg: 40 }), 16, 40), b.M.knit(b.knitPart(['#c4524b', '#4f7fb8', '#e6b84a', '#6aa452'], [P.PATCH, 5, 0, 0])), 'root');
     } },
   { id: 'critter', name: 'Glow Yarn Night Critter', blurb: 'Dark sock with glowing eyes and stripes', group: 'creatures',
     colors: [C('#141a33'), C('#252e52'), C('#3dff9e')], pat: [P.GLOW, 16, 2, 0.15], fabric: 'glowknit',
@@ -1258,6 +1258,6 @@ const ALL_LOOKS = [
     } },
 ];
 
-// Looks go live in batches of ten; raise this as each batch is finished.
-const LIVE = 20;
+// Looks went live in batches of ten; this is how many of them show.
+const LIVE = 30;
 export const MORE_PUPPETS = ALL_LOOKS.slice(0, LIVE);
