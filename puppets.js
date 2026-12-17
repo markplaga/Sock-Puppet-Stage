@@ -5,12 +5,13 @@
 // (the sock monkey's muzzle and ears, monkey.json), skinned to the same rig.
 import * as THREE from 'three';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const C = (hex) => new THREE.Color(hex);                         // sRGB hex, stored linear
 const L = (r, g, b) => new THREE.Color().setRGB(r, g, b);        // linear values, as in the Blender scene
 
 // pattern types used by the knit shader
-const P = { BANDS: 0, STRIPES: 1, HEATHER: 2, ARGYLE: 3, RAINBOW: 4, DOTS: 5, TOE: 6 };
+const P = { BANDS: 0, STRIPES: 1, HEATHER: 2, ARGYLE: 3, RAINBOW: 4, DOTS: 5, TOE: 6, DOLL: 7 };
 
 // ------------------------------------------------------------------ the catalog
 // colors: [main, second, accent, extra]. pat: [type, a, b, c] (see knitPattern below).
@@ -58,6 +59,22 @@ export const PUPPETS = [
       MonkeyMuzzle: { colors: [L(0.74, 0.68, 0.56), L(0.60, 0.54, 0.43), L(0.86, 0.83, 0.76)], pat: [P.HEATHER, 0.18, 0.10, 0], sheen: L(0.8, 0.76, 0.7) },
       MonkeyLip: { colors: [L(0.36, 0.012, 0.016), L(0.22, 0.007, 0.010), L(0.36, 0.012, 0.016)], pat: [P.HEATHER, 0.15, 0, 0], sheen: L(0.6, 0.25, 0.22) },
     },
+    shape: [1.0, 1.0, 1.0] },
+  // rag dolls after Johnny Gruelle's own storybook drawings (Raggedy Ann Stories 1918, Raggedy Andy Stories 1920):
+  // cream cloth face, black shoe-button eyes, red triangle nose, a mop of red yarn loops.
+  // colors: [face, clothes, collar]. pat: [DOLL, face from row, collar from row, 1 = print dress, 2 = sailor collar]
+  { id: 'ann', name: 'Raggedy Ann', blurb: 'Red yarn loops and a blue print dress',
+    colors: [C('#efe1ca'), C('#2c5597'), C('#f7f3ec')], pat: [P.DOLL, 130, 114, 1], sheen: L(0.36, 0.34, 0.31),
+    eyes: { kind: 'buttons', a: L(0.006, 0.006, 0.008), b: L(0.006, 0.006, 0.008), threadA: L(0.05, 0.05, 0.05), threadB: L(0.05, 0.05, 0.05) },
+    nose: { kind: 'triangle', color: C('#b0141f') },
+    hair: { style: 'mop', color: C('#7c0a08'), loops: 190, thick: 0.0021, len: [0.016, 0.028], sideLen: 0.9, droop: 1.3, region: [-0.01, 0.082, 0.072], sideBack: 0.02 },
+    shape: [0.98, 1.02, 1.04] },
+  { id: 'andy', name: 'Raggedy Andy', blurb: 'Sailor suit, sailor cap, red yarn mop',
+    colors: [C('#efe1ca'), C('#1b315e'), C('#f7f3ec')], pat: [P.DOLL, 130, 114, 2], sheen: L(0.36, 0.34, 0.31),
+    eyes: { kind: 'buttons', a: L(0.006, 0.006, 0.008), b: L(0.006, 0.006, 0.008), threadA: L(0.05, 0.05, 0.05), threadB: L(0.05, 0.05, 0.05) },
+    nose: { kind: 'triangle', color: C('#b0141f') },
+    hair: { style: 'mop', color: C('#7c0a08'), loops: 170, thick: 0.002, len: [0.010, 0.016], underCap: true, sideLen: 0.3, droop: 0.4, region: [0.0, 0.084, 0.08], sideBack: 0.01 },
+    cap: { color: C('#f4f1ea'), band: C('#1b315e') },
     shape: [1.0, 1.0, 1.0] },
 ];
 export const puppetById = (id) => PUPPETS.find((p) => p.id === id) || PUPPETS[0];
@@ -111,6 +128,18 @@ vec3 knitPattern(vec2 st) {
     vec2 f = (fract(vec2(g.x + off, g.y)) - 0.5) * uPat.y;
     return length(f) < uPat.z ? uC1 : uC0;
   }
+  if (id > 6.5) {                                   // doll: face from row a, collar from row b, clothes below
+    if (row >= uPat.y) return uC0;
+    if (row >= uPat.z) {
+      if (uPat.w > 1.5 && (abs(row - uPat.z - 1.0) < 0.5 || abs(row - uPat.z - 3.0) < 0.5)) return uC1;   // sailor stripes
+      return uC2;
+    }
+    if (uPat.w > 0.5 && uPat.w < 1.5) {             // little print: a dot every 6 stitches, every 5 rows, staggered
+      float sh = mod(floor(row / 5.0), 2.0) * 3.0;
+      if (mod(row, 5.0) < 0.5 && mod(col + sh, 6.0) < 0.5) return uC2;
+    }
+    return uC1;
+  }
   vec3 c = uC0;                                     // toe: contrast toe from row a, stripe from row b, cuff
   if (row >= uPat.y) c = uC1;
   if (row >= uPat.z && row < uPat.z + 3.0) c = uC2;
@@ -144,6 +173,18 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
     extraParts[key] = list;
   }
   const FUZZ_LAYERS = 4, FUZZ_STEP = 0.00032;
+  // points on top of the head (model space, at rest) with the sock's own skin weights there: where a mop of yarn
+  // hair is sewn on, so each loop moves with the knit under it when the mouth opens
+  const headPoints = [];
+  base.traverse((o) => {
+    if (!o.isSkinnedMesh || o.material.name !== 'KnitWool' || headPoints.length) return;
+    const { position: pos, normal: nor, skinIndex: si, skinWeight: sw } = o.geometry.attributes;
+    for (let i = 0; i < pos.count; i += 2) {
+      if (pos.getY(i) < 0.068 || pos.getX(i) < -0.02) continue;
+      headPoints.push({ p: new THREE.Vector3().fromBufferAttribute(pos, i), n: new THREE.Vector3().fromBufferAttribute(nor, i).normalize(),
+        si: [0, 1, 2, 3].map((k) => si.getComponent(i, k)), sw: [0, 1, 2, 3].map((k) => sw.getComponent(i, k)) });
+    }
+  });
 
   function knitPatch(shader, u) {
     Object.assign(shader.uniforms, u);
@@ -343,6 +384,95 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
     return g;
   }
 
+  // where Raggedy Andy's cap sits, and the doll's triangle nose
+  const CAP = { p: new THREE.Vector3(0.046, 0.111, 0.006), n: new THREE.Vector3(0.06, 1, 0.12) };
+  const TRI_NOSE = { p: new THREE.Vector3(0.1275, 0.0935, 0), n: new THREE.Vector3(0.62, 0.79, 0) };
+  // a rag doll's mop: yarn loops sewn all over the back and top of the head; on the sides they hang down
+  function mopHairGeometry(spec, rnd) {
+    // on top of the head the loops reach up to just behind the eyes; on the sides they stay further back, clear of the face
+    const cand = headPoints.filter((a) => a.p.x >= spec.region[0] && a.p.y >= spec.region[2]
+      && a.p.x <= spec.region[1] - (a.n.y > 0.8 ? 0 : spec.sideBack || 0) && EYE.every((e) => a.p.distanceTo(e.p) > 0.018)
+      && !(spec.underCap && a.p.distanceTo(CAP.p) < 0.019));
+    if (!cand.length) return null;
+    const down = new THREE.Vector3(0, -1, 0), geos = [];
+    for (let i = 0; i < spec.loops; i++) {
+      const a = cand[Math.floor(rnd() * cand.length)];
+      const side = THREE.MathUtils.clamp(1 - a.n.y, 0, 1);          // 0 on top of the head, 1 on its side
+      const L = (spec.len[0] + rnd() * (spec.len[1] - spec.len[0])) * (1 + spec.sideLen * side);
+      const sag = spec.droop * side * L;
+      const t = new THREE.Vector3(rnd() - 0.5, rnd() - 0.5, rnd() - 0.5);
+      t.addScaledVector(a.n, -t.dot(a.n)).normalize().multiplyScalar(0.004 + rnd() * 0.003);
+      const lean = new THREE.Vector3(rnd() - 0.5, 0, rnd() - 0.5).multiplyScalar(0.35 * L);
+      const P = (f, w, g) => a.p.clone().addScaledVector(a.n, f * L).addScaledVector(t, w).addScaledVector(down, g * sag).addScaledVector(lean, f);
+      const pts = [P(-0.06, 0, 0), P(0.5, -0.2, 0.3), P(0.92, 0.35, 0.8), P(1.0, 1.05, 1.0), P(0.62, 1.55, 0.7), P(-0.06, 1.2, 0)];
+      const tube = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, spec.thick || 0.0018, 6, false);
+      const n = tube.attributes.position.count;
+      tube.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Array.from({ length: n }, () => a.si).flat(), 4));
+      tube.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => a.sw).flat(), 4));
+      geos.push(tube);
+    }
+    const g = mergeGeometries(geos);
+    geos.forEach((x) => x.dispose());
+    return g;
+  }
+  // a stiff part sewn onto the head at a point: baked into model space and skinned like the knit under that point,
+  // so it rides the sock exactly when the mouth opens
+  function sewOn(group, frame, km, parent) {
+    let best = headPoints[0], d = Infinity;
+    const at = new THREE.Vector3().setFromMatrixPosition(frame);
+    for (const h of headPoints) { const dd = h.p.distanceToSquared(at); if (dd < d) { d = dd; best = h; } }
+    group.updateMatrixWorld(true);
+    group.traverse((o) => {
+      if (!o.isMesh) return;
+      const g = o.geometry.clone().applyMatrix4(new THREE.Matrix4().multiplyMatrices(frame, o.matrixWorld));
+      const n = g.attributes.position.count;
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Array.from({ length: n }, () => best.si).flat(), 4));
+      g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => best.sw).flat(), 4));
+      const sm = new THREE.SkinnedMesh(g, o.material);
+      sm.bind(km.skeleton, km.bindMatrix);
+      sm.frustumCulled = false; sm.castShadow = true; sm.receiveShadow = true;
+      parent.add(sm);
+    });
+  }
+
+  // a red felt triangle, point toward the eyes
+  let triGeo = null;
+  function triangleNose(spec) {
+    if (!triGeo) {
+      const s = new THREE.Shape(), h = 0.017, w = 0.018;
+      s.moveTo(-0.62 * h, 0); s.lineTo(0.38 * h, w / 2); s.lineTo(0.38 * h, -w / 2); s.closePath();
+      triGeo = new THREE.ExtrudeGeometry(s, { depth: 0.0014, bevelEnabled: true, bevelThickness: 0.0005, bevelSize: 0.0007, bevelSegments: 2 });
+    }
+    const m = new THREE.Mesh(triGeo, felt(spec.color, spec.color.clone().lerp(new THREE.Color(1, 1, 1), 0.2)));
+    m.rotation.x = -Math.PI / 2;          // shape plane onto the head, thickness out along the normal
+    m.position.y = 0.0003;
+    const g = new THREE.Group(); g.add(m);
+    return g;
+  }
+  // a little white sailor cap with a rolled brim, worn tipped back and to one side
+  let capGeo = null;
+  function sailorCap(spec) {
+    if (!capGeo) {
+      const prof = [[0.0185, -0.002], [0.0225, 0.0005], [0.0242, 0.004], [0.0236, 0.0072], [0.0212, 0.0085], [0.0196, 0.0078],
+        [0.0192, 0.011], [0.0182, 0.0165], [0.0150, 0.0205], [0.0090, 0.0225], [0.0, 0.023]].map(([r, y]) => new THREE.Vector2(r, y));
+      capGeo = {
+        cap: new THREE.LatheGeometry(prof, 48),
+        band: new THREE.TorusGeometry(0.0194, 0.0011, 8, 48),
+      };
+    }
+    const cloth = felt(spec.color);
+    cloth.side = THREE.DoubleSide;
+    const g = new THREE.Group();
+    g.add(new THREE.Mesh(capGeo.cap, cloth));
+    const band = new THREE.Mesh(capGeo.band, felt(spec.band)); band.rotation.x = Math.PI / 2; band.position.y = 0.0098;
+    g.add(band);
+    const tip = new THREE.Group(); tip.add(g);
+    g.rotation.set(0.42, 0, 0.2);          // tipped back and over to one side
+    g.position.y = -0.0035;
+    g.scale.setScalar(1.0);
+    return tip;
+  }
+
   // ---------------- per-look materials, made once and shared by every actor wearing that look
   const looks = new Map();
   function look(v) {
@@ -354,6 +484,13 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
     for (const [name, y] of Object.entries(v.yarns || {})) {
       k[name] = knitMaterial(y);
       k[name + '_fuzz'] = Array.from({ length: FUZZ_LAYERS }, (_, i) => fuzzMaterial(y, i));
+    }
+    if (v.hair && v.hair.style === 'mop') {
+      let seed = 7; for (const ch of v.id) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483647;
+      const rnd = () => ((seed = (seed * 16807 + 1) % 2147483647) / 2147483647);
+      k.hairGeo = mopHairGeometry(v.hair, rnd);
+      k.hairMat = new THREE.MeshPhysicalMaterial({ color: v.hair.color, roughness: 0.92, sheen: 0.6, sheenRoughness: 0.5,
+        sheenColor: v.hair.color.clone().multiplyScalar(2.2), specularIntensity: 0.15 });
     }
     if (v.eyes.kind === 'buttons') {
       k.ButtonBlack = plastic(v.eyes.a, 0.22, 0.8);
@@ -446,8 +583,15 @@ export function createPuppetKit({ base, renderer, tex, extras = {} }) {
         if (v.eyes.kind === 'felt') attach(jawUp, upInv, feltEye(v.eyes.iris, side), surfaceMatrix(e.p, e.n, -0.0003));
       });
       if (v.ears) EAR.forEach((e, i) => attach(jawUp, upInv, ear(v.ears, i === 0 ? -1 : 1), surfaceMatrix(e.p, e.n, -0.0012)));
-      if (v.hair) attach(jawUp, upInv, yarnHair(v.hair, rnd), surfaceMatrix(CROWN.p, CROWN.n, -0.0015));
-      if (v.nose) attach(jawUp, upInv, pomPom(v.nose), surfaceMatrix(NOSE.p, NOSE.n, -0.002));
+      if (v.hair && v.hair.style === 'mop' && k.hairGeo && knitMeshes.length) {
+        const km = knitMeshes[0], sm = new THREE.SkinnedMesh(k.hairGeo, k.hairMat);
+        sm.bind(km.skeleton, km.bindMatrix);
+        sm.frustumCulled = false; sm.castShadow = true; sm.receiveShadow = true;
+        km.parent.add(sm);
+      } else if (v.hair && v.hair.style !== 'mop') attach(jawUp, upInv, yarnHair(v.hair, rnd), surfaceMatrix(CROWN.p, CROWN.n, -0.0015));
+      if (v.cap && knitMeshes.length) sewOn(sailorCap(v.cap), surfaceMatrix(CAP.p, CAP.n), knitMeshes[0], knitMeshes[0].parent);
+      if (v.nose && v.nose.kind === 'triangle') attach(jawUp, upInv, triangleNose(v.nose), surfaceMatrix(TRI_NOSE.p, TRI_NOSE.n, -0.0004));
+      else if (v.nose) attach(jawUp, upInv, pomPom(v.nose), surfaceMatrix(NOSE.p, NOSE.n, -0.002));
 
       model.scale.set(v.shape[0], v.shape[1], v.shape[2]);
       this.model = model; this.jawUp = jawUp; this.jawLo = jawLo;

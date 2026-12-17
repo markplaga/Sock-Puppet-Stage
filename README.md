@@ -10,7 +10,7 @@ Built with three.js and MediaPipe Hand Landmarker (both loaded from jsDelivr). W
 ## Files
 
 - `index.html`: the page: stage, controls, picker and Play together.
-- `puppets.js`: the nine puppet looks (knit patterns, eyes, ears, hair, noses) and the code that draws each one.
+- `puppets.js`: the eleven puppet looks (knit patterns, eyes, ears, hair, noses, caps) and the code that draws each one.
 - `room.js`: shows with a 4-letter code, passed between screens over two free public MQTT relays.
 - `vendor/qrcode.mjs`: QR code maker (qrcode-generator 1.4.4, MIT licence).
 - `puppet.json`: the puppet as glTF with its buffer embedded (made from Blender).
@@ -34,7 +34,7 @@ The audience looks down on the stage from above, at 38 degrees, so the eyes, but
 
 ## Puppets
 
-Press **Puppets** to pick one of nine: Teal Classic, Candy Stripe, Oatmeal, Professor Argyle, Rainbow, Midnight, Mustard, Lilac Dots and Sock Monkey. Your pick is remembered on that device.
+Press **Puppets** to pick one of eleven: Teal Classic, Candy Stripe, Oatmeal, Professor Argyle, Rainbow, Midnight, Mustard, Lilac Dots, Sock Monkey, Raggedy Ann and Raggedy Andy. The two rag dolls follow Johnny Gruelle's original storybook drawings (Raggedy Ann Stories, 1918; Raggedy Andy Stories, 1920). Your pick is remembered on that device.
 
 ## Play together
 
