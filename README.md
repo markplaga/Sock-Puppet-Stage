@@ -36,13 +36,15 @@ The audience looks down on the stage from above, at 38 degrees, so the eyes, but
 
 Press **Puppets** to pick one of eleven: Teal Classic, Candy Stripe, Oatmeal, Professor Argyle, Rainbow, Midnight, Mustard, Lilac Dots, Sock Monkey, Raggedy Ann and Raggedy Andy. The two rag dolls follow Johnny Gruelle's original storybook drawings (Raggedy Ann Stories, 1918; Raggedy Andy Stories, 1920). Your pick is remembered on that device.
 
+**Two puppets, one on each hand:** in **Puppets**, choose **Two puppets, one on each hand**. Pick a puppet for **Left hand**, then one for **Right hand** (**Swap hands** trades them). With **Use my hand** on, the camera follows both hands: your left hand works the puppet on the left of the stage, your right hand the one on the right, and each hand has its own half of the camera picture to move in. The little camera preview marks each hand L or R. Without the camera, **Buttons: right puppet / left puppet** says which puppet the talk button, facing and dragging move. In a shared show both puppets appear for everyone and count as two of the six places on stage.
+
 ## Play together
 
 1. On the TV or the big screen, press **Play together**, then **Use this screen as the TV**. It goes full screen and shows only the stage, with a QR code and a 4-letter show code in the corner (press Q to hide or show them).
 2. Each friend scans the QR code with their phone, or opens the site, presses **Play together** and types the code.
 3. They pick a puppet, type a name if they like, and press **Go on stage**. With **Use my hand** ticked, the phone's camera works the puppet.
 
-**Start a show** does the same but keeps you on stage as a performer. Up to six puppets fit on the stage; the stage widens as each one comes on. Anyone else can join as a watcher with **Just watch**.
+**Start a show** does the same but keeps you on stage as a performer. Up to six puppets fit on the stage (someone working two puppets takes two places); the stage widens as each one comes on. Anyone else can join as a watcher with **Just watch**.
 
 There are no accounts and no server of our own. Screens find each other through two free public relays (HiveMQ and EMQX) at the same time, so if one is down the other carries the show. Only puppet moves are sent, never camera pictures. Anyone who knows or guesses a show's code could watch or join it, so start a new show for each get-together.
 

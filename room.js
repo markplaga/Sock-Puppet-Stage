@@ -112,8 +112,9 @@ export class MqttLink {
 }
 
 // ------------------------------------------------------------------ a room: who is here, and their puppets' poses
-// Messages (JSON): {t:'hi', i, q, nm, pz, j, r}  presence: name, puppet, joined-at, role ('play' or 'tv')
-//                  {t:'s', i, q, m, f, x, y, n, h} pose: mouth, facing, x, y, nod (all -1..1 or 0..1), hand on
+// Messages (JSON): {t:'hi', i, q, nm, pz, p2, j, r}  presence: name, puppet, left-hand puppet ('' for one puppet), joined-at, role ('play' or 'tv')
+//                  {t:'s', i, q, m, f, x, y, n, h, b} pose: mouth, facing, x, y, nod (all -1..1 or 0..1), hand on;
+//                     b = [m, f, x, y, n, h] for the left-hand puppet when there are two
 //                  {t:'who', i}  ask everyone to say hi now;  {t:'bye', i}  leaving
 export class Room {
   constructor({ code, me, relays = RELAYS, WebSocketImpl, onChange, onPose, onLink }) {
@@ -138,9 +139,13 @@ export class Room {
   }
   hello() {
     const m = this.me;
-    this.send({ t: 'hi', i: m.id, nm: m.name || '', pz: m.puppet, j: m.joined, r: m.role });
+    this.send({ t: 'hi', i: m.id, nm: m.name || '', pz: m.puppet, p2: m.puppet2 || '', j: m.joined, r: m.role });
   }
-  pose(p) { this.send({ t: 's', i: this.me.id, m: +p.m.toFixed(3), f: +p.f.toFixed(3), x: +p.x.toFixed(3), y: +p.y.toFixed(3), n: +p.n.toFixed(3), h: p.h ? 1 : 0 }); }
+  pose(p, p2) {
+    const msg = { t: 's', i: this.me.id, m: +p.m.toFixed(3), f: +p.f.toFixed(3), x: +p.x.toFixed(3), y: +p.y.toFixed(3), n: +p.n.toFixed(3), h: p.h ? 1 : 0 };
+    if (p2) msg.b = [+p2.m.toFixed(3), +p2.f.toFixed(3), +p2.x.toFixed(3), +p2.y.toFixed(3), +p2.n.toFixed(3), p2.h ? 1 : 0];
+    this.send(msg);
+  }
   receive(txt) {
     let msg; try { msg = JSON.parse(txt); } catch (e) { return; }
     if (!msg || typeof msg.i !== 'string' || msg.i === this.me.id) return;
@@ -154,8 +159,8 @@ export class Room {
     }
     let p = this.peers.get(msg.i);
     if (msg.t === 'hi') {
-      const info = { id: msg.i, name: String(msg.nm || '').slice(0, 24), puppet: String(msg.pz || ''), joined: +msg.j || 0, role: msg.r === 'tv' ? 'tv' : 'play' };
-      const changed = !p || p.name !== info.name || p.puppet !== info.puppet || p.role !== info.role || p.joined !== info.joined;
+      const info = { id: msg.i, name: String(msg.nm || '').slice(0, 24), puppet: String(msg.pz || ''), puppet2: msg.p2 ? String(msg.p2).slice(0, 24) : null, joined: +msg.j || 0, role: msg.r === 'tv' ? 'tv' : 'play' };
+      const changed = !p || p.name !== info.name || p.puppet !== info.puppet || p.puppet2 !== info.puppet2 || p.role !== info.role || p.joined !== info.joined;
       p = Object.assign(p || {}, info, { seen: performance.now() });
       this.peers.set(msg.i, p);
       if (changed) this.onChange();
@@ -163,7 +168,9 @@ export class Room {
       if (!p) { this.send({ t: 'who', i: this.me.id }); return; }
       p.seen = performance.now();
       const n = (v, lo, hi) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
-      this.onPose(msg.i, { m: n(msg.m, 0, 1), f: n(msg.f, -1, 1), x: n(msg.x, -1, 1), y: n(msg.y, -1, 1), n: n(msg.n, -0.4, 0.4), h: !!msg.h });
+      const b = Array.isArray(msg.b) && msg.b.length >= 6 ? msg.b : null;
+      this.onPose(msg.i, { m: n(msg.m, 0, 1), f: n(msg.f, -1, 1), x: n(msg.x, -1, 1), y: n(msg.y, -1, 1), n: n(msg.n, -0.4, 0.4), h: !!msg.h },
+        b && { m: n(b[0], 0, 1), f: n(b[1], -1, 1), x: n(b[2], -1, 1), y: n(b[3], -1, 1), n: n(b[4], -0.4, 0.4), h: !!b[5] });
     }
   }
   sweep() {

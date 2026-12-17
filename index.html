@@ -73,6 +73,11 @@
   .card b { font-size: 14px; font-weight: 600; padding: 2px 3px 0; }
   .card span { font-size: 12px; color: var(--dim); padding: 0 3px; line-height: 1.25; }
   .card.on { background: rgba(232, 178, 92, 0.22); border-color: rgba(232, 178, 92, 0.85); }
+  .card { position: relative; }
+  .card em.tag { position: absolute; top: 11px; left: 11px; font-style: normal; font-size: 12px; font-weight: 650; padding: 2px 8px; border-radius: 8px; background: rgba(232, 178, 92, 0.94); color: #1a0d08; }
+  .card em.tag.l { background: rgba(132, 205, 214, 0.94); }
+  .handsrow { margin: 0 2px 12px; }
+  .handsrow button.on.l { background: rgba(132, 205, 214, 0.22); border-color: rgba(132, 205, 214, 0.8); }
   .field { display: flex; gap: 8px; align-items: center; font-size: 14px; color: var(--dim); margin: 4px 2px 10px; flex-wrap: wrap; }
   input[type=text] { font: inherit; color: var(--ink); background: rgba(255, 240, 225, 0.07); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; min-width: 0; }
   #codein { width: 7.5em; text-transform: uppercase; letter-spacing: .2em; font-weight: 600; }
@@ -117,6 +122,17 @@
   <div class="sheetbox">
     <button class="x" data-close aria-label="Close">✕</button>
     <h2 id="pickertitle">Pick your puppet</h2>
+    <div class="row handsrow" role="group" aria-label="How many puppets on this screen">
+      <span class="lbl">Hands</span>
+      <button data-hands="1">One puppet</button>
+      <button data-hands="2">Two puppets, one on each hand</button>
+    </div>
+    <div id="forrow" class="row handsrow hidden" role="group" aria-label="Which hand you are picking a puppet for">
+      <span class="lbl">Picking for</span>
+      <button data-for="L" id="forL" class="l"></button>
+      <button data-for="R" id="forR"></button>
+      <button id="swaphands" title="Trade the two puppets between your hands">Swap hands</button>
+    </div>
     <div id="cards" class="cards" role="listbox" aria-label="Puppets"></div>
     <label class="field">Your name <input id="myname" type="text" maxlength="20" placeholder="optional" autocomplete="nickname"></label>
     <div id="joinrow" class="row hidden">
@@ -164,6 +180,7 @@
     <button id="chatter" aria-pressed="false">Chatter</button>
     <button id="cam" aria-pressed="false">Use my hand</button>
     <button id="setfront" class="hidden" title="Point your hand at the camera, then press">Set front</button>
+    <button id="ctlhand" class="hidden" title="Which of your two puppets the talk button, facing and dragging move">Buttons: right puppet</button>
     <button id="show" title="Full screen, sideways, with the controls hidden (key F)">Full screen</button>
     <button id="puppets">Puppets</button>
     <button id="togetherbtn">Play together</button>
@@ -385,10 +402,14 @@ const store = {
   get(k, d) { try { const v = localStorage.getItem('sps.' + k); return v === null ? d : v; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem('sps.' + k, v); } catch (e) { /* private mode */ } },
 };
-const ME = { id: newId(), name: store.get('name', ''), puppet: puppetById(store.get('puppet', 'teal')).id, joined: Date.now(), role: 'play' };
+const ME = { id: newId(), name: store.get('name', ''), puppet: puppetById(store.get('puppet', 'teal')).id, puppet2: null, joined: Date.now(), role: 'play' };
+// two puppets on one screen: ME.puppet goes on the right hand, ME.puppet2 on the left
+let twoHands = store.get('hands', '1') === '2';
+let leftPick = puppetById(store.get('puppet2', 'candy')).id;
+if (twoHands) ME.puppet2 = leftPick;
 const MAX_ON_STAGE = 6, SPACING = 0.30;
 const actors = new Map();             // performer id -> Actor
-let kit = null, myActor = null, room = null, castReady = false;
+let kit = null, myActor = null, myActorL = null, room = null, castReady = false;
 
 // The page host serves the model as glTF JSON with its binary buffer embedded as base64.
 // Rebuild a GLB in memory so nothing needs a data: URL fetch.
@@ -441,12 +462,17 @@ Promise.all([loadPuppet('./puppet.json'), monkeyLoad]).then(([gltf, monkey]) => 
   console.error(err);
 });
 
-// who is on stage, in a fixed order every device agrees on: by when they joined
+// who is on stage, in a fixed order every device agrees on: by when they joined.
+// Someone working two puppets counts as two, left hand first so it stands on the left.
 function performers() {
   const list = [];
-  if (ME.role === 'play') list.push({ id: ME.id, puppet: ME.puppet, joined: ME.joined, name: ME.name, me: true });
-  if (room) for (const p of room.peers.values()) if (p.role === 'play') list.push(p);
-  list.sort((a, b) => (a.joined - b.joined) || (a.id < b.id ? -1 : 1));
+  const add = (p, me) => {
+    if (p.puppet2) list.push({ id: p.id + ':L', owner: p.id, hand: 'L', puppet: p.puppet2, joined: p.joined, name: p.name, me, sub: 0 });
+    list.push({ id: p.id, owner: p.id, hand: p.puppet2 ? 'R' : '', puppet: p.puppet, joined: p.joined, name: p.name, me, sub: 1 });
+  };
+  if (ME.role === 'play') add(ME, true);
+  if (room) for (const p of room.peers.values()) if (p.role === 'play') add(p, false);
+  list.sort((a, b) => (a.joined - b.joined) || (a.owner < b.owner ? -1 : a.owner > b.owner ? 1 : a.sub - b.sub));
   return list;
 }
 function syncCast() {
@@ -470,7 +496,11 @@ function syncCast() {
   });
   stageHalfT = n > 1 ? (n - 1) * SPACING / 2 + 0.27 : 0.31;
   myActor = actors.get(ME.id) || null;
-  if (ME.role === 'play' && !myActor && room) say('The stage is full, six puppets at most. You can watch until someone leaves.', true);
+  myActorL = actors.get(ME.id + ':L') || null;
+  if (ME.role === 'play' && room) {
+    if (!myActor && !myActorL) say('The stage is full, six puppets at most. You can watch until someone leaves.', true);
+    else if (ME.puppet2 && !(myActor && myActorL)) say('There’s room for only one of your two puppets right now. The other comes on when a spot opens.', true);
+  }
   updateRoster();
 }
 
@@ -503,21 +533,28 @@ function renderThumbs() {
 
 // ------------------------------------------------------------------ controls state
 // my puppet's targets; the Actor smooths them, and in a show they are sent to everyone
-const S = {
-  facingT: 0.5,                       // -1 left profile, 0 front, +1 right profile
-  mouthT: 0,
-  xT: 0.0, yT: 0.0,                   // place in my part of the stage, -1..1 each way
-  nodT: 0,
-  talkHeld: false, chatter: false,
-  handActive: false, lastHandT: 0,
-};
+// One set per hand: R is the only puppet with one hand, the right-hand puppet with two.
+function handState(facing) {
+  return {
+    facingT: facing,                  // -1 left profile, 0 front, +1 right profile
+    mouthT: 0,
+    xT: 0.0, yT: 0.0,                 // place in my part of the stage, -1..1 each way
+    nodT: 0,
+    talkHeld: false, chatter: false, chatterPhase: Math.random() * 6,
+    handActive: false, lastHandT: 0,
+    rawYaw: 0, yawOffset: 0, pc: null, // hand tracking: turn as seen, its "Set front" zero, palm center
+  };
+}
+const HS = { R: handState(twoHands ? -0.5 : 0.5), L: handState(0.5) };
+let ctl = 'R', S = HS.R;              // the puppet the buttons, keys and dragging work
 const facingSlider = $('facing');
-function setFacing(f, fromUI = true) {
-  S.facingT = THREE.MathUtils.clamp(f, -1, 1);
+function setFacing(f, fromUI = true, st = S) {
+  st.facingT = THREE.MathUtils.clamp(f, -1, 1);
+  if (st !== S) return;
   if (fromUI) facingSlider.value = S.facingT;
   document.querySelectorAll('.facing button').forEach((b) => b.classList.toggle('on', Math.abs(+b.dataset.f - S.facingT) < 0.07));
 }
-setFacing(0.5);
+setFacing(S.facingT);
 document.querySelectorAll('.facing button').forEach((b) => b.addEventListener('click', () => setFacing(+b.dataset.f)));
 facingSlider.addEventListener('input', () => setFacing(+facingSlider.value, false));
 
@@ -539,9 +576,20 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => { if (e.key === ' ') press(false); });
 
-$('chatter').addEventListener('click', (e) => {
-  S.chatter = !S.chatter; e.currentTarget.classList.toggle('on', S.chatter); e.currentTarget.setAttribute('aria-pressed', S.chatter);
+const chatterBtn = $('chatter'), ctlBtn = $('ctlhand');
+chatterBtn.addEventListener('click', () => {
+  S.chatter = !S.chatter; chatterBtn.classList.toggle('on', S.chatter); chatterBtn.setAttribute('aria-pressed', S.chatter);
 });
+function selectCtl(h) {
+  press(false);
+  ctl = twoHands ? h : 'R'; S = HS[ctl];
+  ctlBtn.textContent = ctl === 'L' ? 'Buttons: left puppet' : 'Buttons: right puppet';
+  ctlBtn.classList.toggle('hidden', !twoHands);
+  chatterBtn.classList.toggle('on', S.chatter); chatterBtn.setAttribute('aria-pressed', S.chatter);
+  setFacing(S.facingT);
+}
+ctlBtn.addEventListener('click', () => selectCtl(ctl === 'L' ? 'R' : 'L'));
+selectCtl('R');
 
 // drag on the stage to move the puppet
 let drag = null;
@@ -549,7 +597,8 @@ canvas.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clie
 canvas.addEventListener('pointermove', (e) => {
   if (!drag || S.handActive) return;
   const k = 0.62 / Math.min(window.innerWidth, window.innerHeight * camera.aspect);
-  const range = myActor ? myActor.S.range : 0.2;
+  const ca = ctl === 'L' ? myActorL : myActor;
+  const range = ca ? ca.S.range : 0.2;
   S.xT = THREE.MathUtils.clamp(drag.sx + (e.clientX - drag.x) * k / range, -1, 1);
   S.yT = THREE.MathUtils.clamp(drag.sy - (e.clientY - drag.y) * k / 0.055, -1, 1);
 });
@@ -560,7 +609,7 @@ canvas.addEventListener('pointerup', endDrag); canvas.addEventListener('pointerc
 const MP_VER = '0.10.14';
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VER}`;
 const MP_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-let video = null, landmarker = null, stream = null, lastVideoT = -1, yawOffset = 0, rawYaw = 0;
+let video = null, landmarker = null, stream = null, lastVideoT = -1;
 const camBtn = $('cam'), frontBtn = $('setfront'), preview = $('preview'), pctx = preview.getContext('2d');
 
 async function startHand() {
@@ -586,7 +635,7 @@ async function startHand() {
   try {
     const vision = await import(`${MP_BASE}/vision_bundle.mjs`);
     const files = await vision.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
-    const opts = (delegate) => ({ baseOptions: { modelAssetPath: MP_MODEL, delegate }, runningMode: 'VIDEO', numHands: 1,
+    const opts = (delegate) => ({ baseOptions: { modelAssetPath: MP_MODEL, delegate }, runningMode: 'VIDEO', numHands: twoHands ? 2 : 1,
       minHandDetectionConfidence: 0.5, minHandPresenceConfidence: 0.5, minTrackingConfidence: 0.5 });
     try { landmarker = await vision.HandLandmarker.createFromOptions(files, opts('GPU')); }
     catch (e) { landmarker = await vision.HandLandmarker.createFromOptions(files, opts('CPU')); }
@@ -597,16 +646,21 @@ async function startHand() {
   }
   camBtn.disabled = false; camBtn.classList.add('on'); camBtn.textContent = 'Stop camera'; camBtn.setAttribute('aria-pressed', 'true');
   frontBtn.classList.remove('hidden'); preview.classList.add('show');
-  say('Make a sock puppet with your hand: thumb below, fingers above. Close them to shut the mouth.');
+  say(twoHands
+    ? 'Make a sock puppet with each hand: thumb below, fingers above. Your left hand works the left puppet, your right hand the right one.'
+    : 'Make a sock puppet with your hand: thumb below, fingers above. Close them to shut the mouth.');
 }
 function stopHand() {
   if (stream) stream.getTracks().forEach((t) => t.stop());
-  stream = null; video = null; S.handActive = false;
+  stream = null; video = null; HS.R.handActive = HS.L.handActive = false;
   camBtn.classList.remove('on'); camBtn.textContent = 'Use my hand'; camBtn.setAttribute('aria-pressed', 'false'); camBtn.disabled = false;
   frontBtn.classList.add('hidden'); preview.classList.remove('show');
 }
 camBtn.addEventListener('click', () => (stream ? stopHand() : startHand()));
-frontBtn.addEventListener('click', () => { yawOffset = rawYaw; say('Front is set. Turn your hand to turn the puppet.'); });
+frontBtn.addEventListener('click', () => {
+  for (const st of [HS.R, HS.L]) if (st.handActive) st.yawOffset = st.rawYaw;
+  say(twoHands ? 'Front is set for the hands in view. Turn a hand to turn its puppet.' : 'Front is set. Turn your hand to turn the puppet.');
+});
 
 const avg = (pts, ids) => { const r = { x: 0, y: 0, z: 0 }; for (const i of ids) { r.x += pts[i].x; r.y += pts[i].y; r.z += pts[i].z; } r.x /= ids.length; r.y /= ids.length; r.z /= ids.length; return r; };
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -618,49 +672,93 @@ function trackHand(now) {
   lastVideoT = video.currentTime;
   let res;
   try { res = landmarker.detectForVideo(video, now); } catch (e) { return; }
-  drawPreview(res);
-  if (!res.landmarks || !res.landmarks.length) {
-    if (S.handActive && now - S.lastHandT > 700) S.handActive = false;
-    return;
+  const found = sortHands(res, now);
+  drawPreview(found);
+  for (const k of ['R', 'L']) {
+    const st = HS[k];
+    if (st.handActive && !found.some((h) => h.hand === k) && now - st.lastHandT > 700) st.handActive = false;
   }
-  const lm = res.landmarks[0];
-  const w = (res.worldLandmarks && res.worldLandmarks[0]) || lm;
-  S.handActive = true; S.lastHandT = now;
+  for (const h of found) driveFromHand(HS[h.hand], h, now);
+}
+
+// Which hand is which. The camera picture is not mirrored, so your right hand is on its left side.
+// MediaPipe names hands as if the picture were mirrored, so its "Left" is your right hand.
+function sortHands(res, now) {
+  const lms = res.landmarks || [];
+  if (!lms.length) return [];
+  const names = res.handedness || res.handednesses || [];
+  const found = lms.slice(0, 2).map((lm, i) => ({
+    lm, w: (res.worldLandmarks && res.worldLandmarks[i]) || lm, pc: avg(lm, [0, 5, 17]), cat: names[i] && names[i][0],
+  }));
+  if (!twoHands) { found[0].hand = 'R'; return [found[0]]; }
+  const recent = (k) => HS[k].pc && now - HS[k].lastHandT < 600;
+  const gap = (k, f) => Math.hypot(HS[k].pc.x - f.pc.x, HS[k].pc.y - f.pc.y);
+  if (found.length === 2) {
+    const [a, b] = found;
+    if (recent('R') && recent('L')) {
+      // keep following each hand where it was, even if they cross
+      const keep = gap('R', a) + gap('L', b), swap = gap('R', b) + gap('L', a);
+      a.hand = keep <= swap ? 'R' : 'L';
+    } else a.hand = a.pc.x <= b.pc.x ? 'R' : 'L';
+    b.hand = a.hand === 'R' ? 'L' : 'R';
+    return found;
+  }
+  const f = found[0];
+  let best = null, bd = 0.18;
+  for (const k of ['R', 'L']) if (recent(k)) { const d = gap(k, f); if (d < bd) { bd = d; best = k; } }
+  if (best) f.hand = best;                                                    // the hand we were already following
+  else if (f.cat && f.cat.score > 0.75) f.hand = f.cat.categoryName === 'Left' ? 'R' : 'L';
+  else f.hand = f.pc.x < 0.5 ? 'R' : 'L';
+  return [f];
+}
+
+function driveFromHand(st, h, now) {
+  const lm = h.lm, w = h.w;
+  st.handActive = true; st.lastHandT = now; st.pc = h.pc;
 
   // mouth: thumb tip against the index/middle/ring fingertips, scaled by palm length
   const palm = dist(w[0], w[9]) || 1e-3;
   const gap = dist(w[4], avg(w, [8, 12, 16])) / palm;
-  S.mouthT = smooth01(0.32, 0.95, gap);
+  st.mouthT = smooth01(0.32, 0.95, gap);
 
   // facing: where the knuckles point, seen from the camera (mirrored, like a selfie)
   // (image landmarks: x across the image, y down it, z smaller = nearer the camera; x and z share a scale)
   const v = { x: 0, y: 0, z: 0 }, mcp = avg(lm, [5, 9, 13, 17]);
   const ar = video.videoHeight && video.videoWidth ? video.videoHeight / video.videoWidth : 0.75;
   v.x = -(mcp.x - lm[0].x); v.y = (mcp.y - lm[0].y) * ar; v.z = mcp.z - lm[0].z;
-  rawYaw = Math.atan2(v.x, -v.z);
-  let yaw = rawYaw - yawOffset;
+  st.rawYaw = Math.atan2(v.x, -v.z);
+  let yaw = st.rawYaw - st.yawOffset;
   yaw = Math.atan2(Math.sin(yaw), Math.cos(yaw));
-  setFacing(THREE.MathUtils.clamp(yaw / THREE.MathUtils.degToRad(75), -1, 1), true);
-  S.nodT = THREE.MathUtils.clamp(Math.atan2(-v.y, Math.hypot(v.x, v.z)) * 0.6, -0.35, 0.35);
+  setFacing(THREE.MathUtils.clamp(yaw / THREE.MathUtils.degToRad(75), -1, 1), true, st);
+  st.nodT = THREE.MathUtils.clamp(Math.atan2(-v.y, Math.hypot(v.x, v.z)) * 0.6, -0.35, 0.35);
 
-  // position: palm center across the camera image
-  const pc = avg(lm, [0, 5, 17]);
-  S.xT = THREE.MathUtils.clamp((0.5 - pc.x) * 2.5, -1, 1);
+  // position: palm center across the camera image; with two hands each one has its own half
+  const pc = h.pc;
+  if (!twoHands) st.xT = THREE.MathUtils.clamp((0.5 - pc.x) * 2.5, -1, 1);
+  else st.xT = THREE.MathUtils.clamp(((h.hand === 'R' ? 0.27 : 0.73) - pc.x) * 4.5, -1, 1);
   const lift = (0.55 - pc.y) * 0.22;
-  S.yT = THREE.MathUtils.clamp(lift >= 0 ? lift / 0.04 : lift / 0.07, -1, 1);
+  st.yT = THREE.MathUtils.clamp(lift >= 0 ? lift / 0.04 : lift / 0.07, -1, 1);
 }
-function drawPreview(res) {
+function drawPreview(found) {
   const W = preview.width, H = preview.height;
   pctx.save(); pctx.translate(W, 0); pctx.scale(-1, 1);
   pctx.drawImage(video, 0, 0, W, H);
-  if (res.landmarks && res.landmarks[0]) {
-    const lm = res.landmarks[0];
-    pctx.fillStyle = '#e8b25c';
+  for (const h of found) {
+    const lm = h.lm, col = h.hand === 'L' && twoHands ? '132,205,214' : '232,178,92';
+    pctx.fillStyle = `rgb(${col})`;
     for (const i of [0, 4, 5, 8, 9, 12, 13, 16, 17, 20]) { pctx.beginPath(); pctx.arc(lm[i].x * W, lm[i].y * H, i === 4 ? 6 : 4, 0, 7); pctx.fill(); }
-    pctx.strokeStyle = 'rgba(232,178,92,0.9)'; pctx.lineWidth = 3;
+    pctx.strokeStyle = `rgba(${col},0.9)`; pctx.lineWidth = 3;
     pctx.beginPath(); pctx.moveTo(lm[4].x * W, lm[4].y * H); pctx.lineTo(lm[12].x * W, lm[12].y * H); pctx.stroke();
   }
   pctx.restore();
+  if (twoHands) {           // label each hand, in the mirrored picture you see
+    pctx.font = 'bold 22px system-ui, sans-serif'; pctx.textAlign = 'center';
+    for (const h of found) {
+      const x = (1 - h.lm[0].x) * W, y = Math.min(H - 8, h.lm[0].y * H + 26);
+      pctx.lineWidth = 4; pctx.strokeStyle = 'rgba(0,0,0,0.7)'; pctx.strokeText(h.hand, x, y);
+      pctx.fillStyle = h.hand === 'L' ? 'rgb(132,205,214)' : 'rgb(232,178,92)'; pctx.fillText(h.hand, x, y);
+    }
+  }
 }
 
 // ------------------------------------------------------------------ puppet picker
@@ -679,26 +777,76 @@ function buildCards() {
   cardsEl.textContent = '';
   for (const p of PUPPETS) {
     const b = document.createElement('button');
-    b.className = 'card' + (p.id === ME.puppet ? ' on' : '');
-    b.setAttribute('role', 'option'); b.setAttribute('aria-selected', p.id === ME.puppet);
+    b.className = 'card';
+    b.setAttribute('role', 'option');
     b.dataset.id = p.id;
     let pic;
     if (thumbs[p.id]) { pic = document.createElement('img'); pic.src = thumbs[p.id]; pic.alt = ''; }
     else { pic = document.createElement('div'); pic.className = 'swatch'; pic.setAttribute('style', swatchStyle(p)); }
     const nm = document.createElement('b'); nm.textContent = p.name;
     const bl = document.createElement('span'); bl.textContent = p.blurb;
-    b.append(pic, nm, bl);
+    const tag = document.createElement('em'); tag.className = 'tag hidden';
+    b.append(pic, nm, bl, tag);
     b.addEventListener('click', () => choosePuppet(p.id));
     cardsEl.append(b);
   }
+  refreshPicker();
 }
-buildCards();
+// the hand you're picking for: 'R' (or the only puppet) or 'L'
+let pickFor = 'R';
+function refreshPicker() {
+  const picked = twoHands && pickFor === 'L' ? ME.puppet2 : ME.puppet;
+  cardsEl.querySelectorAll('.card').forEach((c) => {
+    const id = c.dataset.id, on = id === picked;
+    c.classList.toggle('on', on); c.setAttribute('aria-selected', on);
+    const tag = c.querySelector('em.tag');
+    const l = twoHands && id === ME.puppet2, r = twoHands && id === ME.puppet;
+    tag.textContent = l && r ? 'Both hands' : l ? 'Left hand' : r ? 'Right hand' : '';
+    tag.classList.toggle('hidden', !(l || r)); tag.classList.toggle('l', l && !r);
+  });
+  document.querySelectorAll('[data-hands]').forEach((b) => b.classList.toggle('on', +b.dataset.hands === (twoHands ? 2 : 1)));
+  $('forrow').classList.toggle('hidden', !twoHands);
+  $('forL').textContent = 'Left hand: ' + puppetById(ME.puppet2 || leftPick).name;
+  $('forR').textContent = 'Right hand: ' + puppetById(ME.puppet).name;
+  $('forL').classList.toggle('on', pickFor === 'L'); $('forR').classList.toggle('on', pickFor === 'R');
+  $('pickertitle').textContent = (pendingJoin ? `Join show ${pendingJoin}: ` : '') + (twoHands ? 'Pick a puppet for each hand' : 'Pick your puppet');
+}
 function choosePuppet(id) {
-  ME.puppet = puppetById(id).id; store.set('puppet', ME.puppet);
-  cardsEl.querySelectorAll('.card').forEach((c) => { const on = c.dataset.id === ME.puppet; c.classList.toggle('on', on); c.setAttribute('aria-selected', on); });
+  id = puppetById(id).id;
+  if (twoHands && pickFor === 'L') {
+    ME.puppet2 = leftPick = id; store.set('puppet2', id);
+    pickFor = 'R';                       // left hand done, on to the right
+  } else { ME.puppet = id; store.set('puppet', id); }
+  refreshPicker();
   syncCast();
   if (room) room.hello();
 }
+function setHands(n) {
+  const was = twoHands;
+  twoHands = n === 2; store.set('hands', twoHands ? '2' : '1');
+  ME.puppet2 = twoHands ? leftPick : null;
+  if (twoHands && !was) {
+    pickFor = 'L';
+    // side by side, the two puppets start out turned toward each other
+    if (!HS.L.handActive) { setFacing(0.5, true, HS.L); HS.L.xT = HS.L.yT = 0; }
+    if (!HS.R.handActive) setFacing(-0.5, true, HS.R);
+  }
+  if (!twoHands) { pickFor = 'R'; HS.L.handActive = false; if (!HS.R.handActive) setFacing(0.5, true, HS.R); }
+  selectCtl(ctl);
+  if (landmarker) { try { Promise.resolve(landmarker.setOptions({ numHands: twoHands ? 2 : 1 })).catch(() => {}); } catch (e) { /* keeps the old count */ } }
+  if (stream && was !== twoHands) say(twoHands ? 'Two puppets: your left hand works the left one, your right hand the right one.' : 'One puppet: either hand works it.');
+  refreshPicker();
+  syncCast();
+  if (room) room.hello();
+}
+document.querySelectorAll('[data-hands]').forEach((b) => b.addEventListener('click', () => setHands(+b.dataset.hands)));
+document.querySelectorAll('[data-for]').forEach((b) => b.addEventListener('click', () => { pickFor = b.dataset.for; refreshPicker(); }));
+$('swaphands').addEventListener('click', () => {
+  const r = ME.puppet; ME.puppet = ME.puppet2; ME.puppet2 = leftPick = r;
+  store.set('puppet', ME.puppet); store.set('puppet2', ME.puppet2);
+  refreshPicker(); syncCast(); if (room) room.hello();
+});
+buildCards();
 const nameIn = $('myname');
 nameIn.value = ME.name;
 nameIn.addEventListener('input', () => { ME.name = nameIn.value.trim().slice(0, 20); store.set('name', ME.name); if (room) room.hello(); updateRoster(); });
@@ -711,7 +859,8 @@ window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(
 
 function openPicker(joinCode = null) {
   pendingJoin = joinCode;
-  $('pickertitle').textContent = joinCode ? `Join show ${joinCode}: pick your puppet` : 'Pick your puppet';
+  if (!twoHands) pickFor = 'R';
+  refreshPicker();
   $('joinrow').classList.toggle('hidden', !joinCode);
   openSheet(picker);
 }
@@ -742,9 +891,10 @@ function joinShow(code, role) {
   room = new Room({
     code, me: ME,
     onChange: () => syncCast(),
-    onPose: (id, p) => {
-      const a = actors.get(id); if (!a) return;
-      Object.assign(a.S, { mouthT: p.m, facingT: p.f, xT: p.x, yT: p.y, nodT: p.n, handActive: p.h });
+    onPose: (id, p, p2) => {
+      const put = (a, q) => { if (a && q) Object.assign(a.S, { mouthT: q.m, facingT: q.f, xT: q.x, yT: q.y, nodT: q.n, handActive: q.h }); };
+      put(actors.get(id), p);
+      put(actors.get(id + ':L'), p2);
     },
     onLink: (s) => { linkState = s; updateRoster(); },
   });
@@ -778,12 +928,12 @@ function updateRoster() {
   const list = performers();
   const tvs = (ME.role === 'tv' ? 1 : 0) + (room ? [...room.peers.values()].filter((p) => p.role === 'tv').length : 0);
   const head = document.createElement('div'); head.className = 'dim';
-  head.textContent = list.length ? `On stage: ${Math.min(list.length, MAX_ON_STAGE)} of ${MAX_ON_STAGE}` + (tvs ? ` · watching: ${tvs}` : '') : 'Nobody is on stage yet.';
+  head.textContent = list.length ? `Puppets on stage: ${Math.min(list.length, MAX_ON_STAGE)} of ${MAX_ON_STAGE}` + (tvs ? ` · watching: ${tvs}` : '') : 'Nobody is on stage yet.';
   r.append(head);
   list.forEach((p, i) => {
     const row = document.createElement('div'); row.className = 'who';
     const nm = document.createElement('span'); nm.textContent = (p.me ? 'You' + (ME.name ? ` (${ME.name})` : '') : (p.name || 'A friend'));
-    const pz = document.createElement('i'); pz.textContent = puppetById(p.puppet).name + (i >= MAX_ON_STAGE ? ', waiting for a spot' : '');
+    const pz = document.createElement('i'); pz.textContent = puppetById(p.puppet).name + (p.hand === 'L' ? ', left hand' : p.hand === 'R' ? ', right hand' : '') + (i >= MAX_ON_STAGE ? ', waiting for a spot' : '');
     row.append(nm, pz); r.append(row);
   });
   if (room) $('linknote').textContent = linkState === 'up' ? 'Connected. Moves are shared live.' : 'Connecting to the show… If this stays, the internet connection may be blocking it.';
@@ -887,27 +1037,31 @@ if (inApp) { body.classList.add('show'); resize(); poke(); }
 
 // ------------------------------------------------------------------ animation
 const clock = new THREE.Clock();
-let chatterPhase = 0, lastPoseSent = 0, lightHalf = 0;
+let lastPoseSent = 0, lightHalf = 0;
 function damp(cur, target, rate, dt) { return target + (cur - target) * Math.exp(-rate * dt); }
 
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.05), t = clock.elapsedTime, now = performance.now();
   trackHand(now);
 
-  // my mouth: from the button, chatter or hand
-  if (!S.handActive) {
-    if (S.talkHeld) S.mouthT = 0.85;
-    else if (S.chatter) {
-      chatterPhase += dt * (5.5 + 2.5 * Math.sin(t * 0.7));
-      const syl = Math.max(0, Math.sin(chatterPhase)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 1.9 + Math.sin(t * 0.37) * 3)));
-      S.mouthT = (Math.sin(t * 0.45) > -0.75) ? syl : 0;
-    } else S.mouthT = 0;
-    S.nodT *= Math.exp(-0.6 * dt);
+  // my mouths: from the hand, or else the button or chatter
+  for (const st of twoHands ? [HS.R, HS.L] : [HS.R]) {
+    if (st.handActive) continue;
+    if (st.talkHeld) st.mouthT = 0.85;
+    else if (st.chatter) {
+      st.chatterPhase += dt * (5.5 + 2.5 * Math.sin(t * 0.7 + st.chatterPhase * 0.01));
+      const syl = Math.max(0, Math.sin(st.chatterPhase)) * (0.45 + 0.55 * Math.abs(Math.sin(t * 1.9 + Math.sin(t * 0.37) * 3)));
+      st.mouthT = (Math.sin(t * 0.45) > -0.75) ? syl : 0;
+    } else st.mouthT = 0;
+    st.nodT *= Math.exp(-0.6 * dt);
   }
-  if (myActor) Object.assign(myActor.S, { mouthT: S.mouthT, facingT: S.facingT, xT: S.xT, yT: S.yT, nodT: S.nodT, handActive: S.handActive });
+  const poseOf = (st) => ({ m: st.mouthT, f: st.facingT, x: st.xT, y: st.yT, n: st.nodT, h: st.handActive });
+  const toActor = (a, st) => { if (a) Object.assign(a.S, { mouthT: st.mouthT, facingT: st.facingT, xT: st.xT, yT: st.yT, nodT: st.nodT, handActive: st.handActive }); };
+  toActor(myActor, HS.R);
+  toActor(myActorL, HS.L);
   if (room && ME.role === 'play' && now - lastPoseSent > 66) {
     lastPoseSent = now;
-    room.pose({ m: S.mouthT, f: S.facingT, x: S.xT, y: S.yT, n: S.nodT, h: S.handActive });
+    room.pose(poseOf(HS.R), ME.puppet2 ? poseOf(HS.L) : null);
   }
 
   // the stage widens as more puppets come on: camera, side curtains and spotlights follow
