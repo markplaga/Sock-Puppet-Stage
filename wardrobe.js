@@ -169,7 +169,7 @@ export function fabricOf(v) {
   const f = Object.assign({}, FAB_DEFAULT, spec, { fuzz: Object.assign({}, FAB_DEFAULT.fuzz, spec.fuzz || {}) });
   // the wardrobe's looks get a sheen in their own color, so dark cloth stays dark under the stage lights
   // (the first nine keep the stage's cool sheen exactly as before)
-  if ((v.dress || v.part) && !spec.sheenColor && !v.sheen) f.sheenColor = v.colors[0].clone().lerp(new THREE.Color(1, 1, 1), 0.3).multiplyScalar(0.75);
+  if ((v.dress || v.part) && !spec.sheenColor && !v.sheen) f.sheenColor = v.colors[0].clone().lerp(new THREE.Color(1, 1, 1), 0.1).multiplyScalar(0.75);
   fabCache.set(v, f);
   return f;
 }
@@ -344,15 +344,15 @@ export function makeDresser(kit) {
   const mats = new Map();
   const memo = (key, mk) => (mats.has(key) ? mats.get(key) : (mats.set(key, mk()), mats.get(key)));
   const M = {
-    felt: (hex) => memo('f' + hex, () => felt(C(hex), C(hex).lerp(new THREE.Color(1, 1, 1), 0.2).multiplyScalar(0.7))),
+    felt: (hex) => memo('f' + hex, () => felt(C(hex), C(hex).lerp(new THREE.Color(1, 1, 1), 0.06).multiplyScalar(0.75))),
     yarn: (hex) => memo('y' + hex, () => new THREE.MeshPhysicalMaterial({ color: C(hex), roughness: 0.9, sheen: 0.7, sheenRoughness: 0.5,
-      sheenColor: C(hex).lerp(new THREE.Color(1, 1, 1), 0.25).multiplyScalar(0.8), specularIntensity: 0.15 })),
+      sheenColor: C(hex).lerp(new THREE.Color(1, 1, 1), 0.08).multiplyScalar(0.8), specularIntensity: 0.15 })),
     plastic: (hex, r = 0.3, cc = 0.6) => memo('p' + hex + r + cc, () => plastic(C(hex), r, cc)),
     metal: (hex, r = 0.28) => memo('m' + hex + r, () => new THREE.MeshPhysicalMaterial({ color: C(hex), metalness: 1, roughness: r, clearcoat: 0.3 })),
     glass: (hex = '#ffffff', op = 0.22) => memo('g' + hex + op, () => new THREE.MeshPhysicalMaterial({ color: C(hex), roughness: 0.05, transparent: true, opacity: op, clearcoat: 1, depthWrite: false })),
     glow: (hex, k = 2.2) => memo('e' + hex + k, () => new THREE.MeshStandardMaterial({ color: C(hex), emissive: C(hex), emissiveIntensity: k, roughness: 0.6 })),
     cloth: (hex, o = {}) => memo('c' + hex + JSON.stringify(o), () => new THREE.MeshPhysicalMaterial({ color: C(hex), roughness: o.rough ?? 0.8, sheen: o.sheen ?? 0.6, sheenRoughness: 0.45,
-      sheenColor: C(hex).lerp(new THREE.Color(1, 1, 1), 0.25).multiplyScalar(0.8), side: o.side || THREE.FrontSide, transparent: !!o.opacity, opacity: o.opacity ?? 1,
+      sheenColor: C(hex).lerp(new THREE.Color(1, 1, 1), 0.08).multiplyScalar(0.8), side: o.side || THREE.FrontSide, transparent: !!o.opacity, opacity: o.opacity ?? 1,
       specularIntensity: o.spec ?? 0.15, iridescence: o.irid || 0, map: o.map || null, alphaTest: o.alphaTest || 0, depthWrite: o.opacity ? false : true })),
     knit: (spec) => knitMaterial(spec),
   };
@@ -930,9 +930,10 @@ const ALL_LOOKS = [
       carrot.computeVertexNormals();
       b.add(carrot, b.M.felt('#ef7d1a'), 'jaw_upper', new THREE.Matrix4().makeRotationZ(-0.25).setPosition(0.137, 0.078, 0));
       // knit scarf with a hanging end
-      const scarf = b.M.knit(b.knitPart(['#c8202a', '#2f7a3a', '#f2efe6'], [P.STRIPES, 8, 4, 1]));
-      b.add(b.knitUV(b.taper(b.neckRing(0.003, 0.0405, 0.006), 0.0075, 0.0075, { closed: true, radial: 14, seg: 60 }), 10, 64, true), scarf, 'root');
-      const end = [V(-0.03, 0.0, 0.026), V(-0.022, -0.02, 0.034), V(-0.02, -0.045, 0.036), V(-0.021, -0.07, 0.034)];
+      const scarfTex = canvasTex(64, 64, (g, w, h) => { ['#c8202a', '#f2efe6', '#2f7a3a', '#f2efe6'].forEach((c, i) => { g.fillStyle = c; g.fillRect(i * w / 4, 0, w / 4, h); }); }, [4, 1]);
+      const scarf = b.M.cloth('#ffffff', { map: scarfTex, rough: 0.9, sheen: 0.4, side: THREE.DoubleSide });
+      b.add(b.knitUV(b.taper(b.neckRing(-0.022, 0.0385, 0.004), 0.0065, 0.0065, { closed: true, radial: 14, seg: 60 }), 10, 64, true), scarf, 'root');
+      const end = [V(-0.03, -0.022, 0.028), V(-0.024, -0.04, 0.037), V(-0.022, -0.062, 0.039), V(-0.023, -0.088, 0.037)];
       b.add(b.knitUV(b.taper(end, 0.0075, 0.0072, { radial: 12, seg: 24, flat: 0.45 }), 10, 22, true), scarf, 'root');
       const fr = [];
       for (let k = 0; k < 8; k++) fr.push({ at: { p: V(-0.021 + (k - 3.5) * 0.0015, -0.071, 0.034), n: V(0, -1, 0), bone: 'root' }, dir: V(0, -1, 0), len: 0.008 });
@@ -976,9 +977,9 @@ const ALL_LOOKS = [
     dress(b) {
       b.EYE.forEach((e) => {
         const g = new THREE.CylinderGeometry(0.0105, 0.0105, 0.0012, 32); g.scale(0.8, 1, 1.15);
-        b.add(g, b.M.felt('#101018'), 'jaw_upper', b.frame(e.p, e.n, 0.0002));
+        b.add(g, b.M.cloth('#050508', { sheen: 0.1, rough: 0.95 }), 'jaw_upper', b.frame(e.p, e.n, 0.0002));
         const i = new THREE.CylinderGeometry(0.0062, 0.0062, 0.0012, 28); i.scale(0.8, 1, 1.15); i.translate(0.0012, 0.0006, 0);
-        b.add(i, b.M.glow('#7fe3ff', 2.6), 'jaw_upper', b.frame(e.p, e.n, 0.0004));
+        b.add(i, b.M.glow('#2fe8ff', 4), 'jaw_upper', b.frame(e.p, e.n, 0.0004));
       });
     } },
   { id: 'caterpillar', name: 'Chenille Caterpillar', blurb: 'Fuzzy segments and little feet', group: 'animals',
@@ -994,7 +995,7 @@ const ALL_LOOKS = [
       antenna(b, [0.068, 0.13, 0.02], '#f08a24', { len: 0.04, r: 0.0013, tipR: 0.005 });
     } },
   { id: 'lumberjack', name: 'Plaid Lumberjack', blurb: 'Buffalo check and a ginger beard', group: 'people',
-    colors: [C('#b31e24'), C('#151313'), C('#4d1012')], pat: [P.PLAID, 8, 0, 0],
+    colors: [C('#7e0d12'), C('#141111'), C('#3a0a0c')], pat: [P.PLAID, 8, 0, 0],
     eyes: { kind: 'custom' }, shape: [1.0, 1.02, 1.06],
     dress(b) {
       b.feltEyes({ iris: '#5b3a1e', scale: 0.92 });
@@ -1026,7 +1027,7 @@ const ALL_LOOKS = [
       antenna(b, [0.06, 0.13, 0.022], '#ff5fae', { len: 0.055, r: 0.0017, stem: b.M.felt('#78b81a'), tipR: 0.0075 });
     } },
   { id: 'pirate', name: 'Terrycloth Pirate', blurb: 'Eye patch and a gold earring', group: 'people',
-    colors: [C('#b52a2a'), C('#f2eee6'), C('#7a1414')], pat: [P.STRIPES, 9, 4, 0], fabric: 'terry',
+    colors: [C('#8a1717'), C('#eee8dc'), C('#5e0e0e')], pat: [P.STRIPES, 9, 4, 0], fabric: 'terry',
     eyes: { kind: 'custom' }, shape: [1.02, 1.0, 1.02],
     dress(b) {
       const eL = b.EYE[0];
@@ -1258,5 +1259,5 @@ const ALL_LOOKS = [
 ];
 
 // Looks go live in batches of ten; raise this as each batch is finished.
-const LIVE = 10;
+const LIVE = 20;
 export const MORE_PUPPETS = ALL_LOOKS.slice(0, LIVE);
